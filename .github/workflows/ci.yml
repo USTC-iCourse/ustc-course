@@ -86,6 +86,9 @@ jobs:
           PYTHONPATH=. python tests/test_review_comment_reply.py
           PYTHONPATH=. python tests/test_signin_callbacks.py
           PYTHONPATH=. python tests/test_turnstile.py
+          PYTHONPATH=. python tests/test_yexi_bookshelf.py
+          PYTHONPATH=. python tests/test_course_preload.py
+          node --test tests/test_yexi_bookshelf.js
 
   deploy:
     name: Deploy to AGIdock
