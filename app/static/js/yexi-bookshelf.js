@@ -78,8 +78,16 @@
   }
 
   /**
-   * Match a course's short code or courseries (e.g. STAT200202, CS1001A.01, PHYS1008B+01)
-   * against the canonical resource code map.
+   * Match a course's short code or courseries (e.g. 00104601, STAT200202,
+   * CS1001A.01, PHYS1008B+01) against the canonical resource code map.
+   *
+   * The canonical code is the longest map entry that is a prefix of the
+   * candidate, where what follows it is only a class suffix: optional
+   * separator (".", "+", "-") plus digits.  A letter or any other character
+   * after the prefix means the prefix belongs to a different course
+   * (CS1001A.01 must not resolve to a course whose code is CS1001), and
+   * taking the longest match keeps STAT200202 from falling back to a
+   * shorter code like STAT200 when STAT2002 is the real one.
    */
   function resolveCourseCode(codeMap, rawCode, rawSeries) {
     if (!codeMap || typeof codeMap.get !== 'function') {
@@ -91,26 +99,18 @@
       candidates.push(rawCode.trim());
     }
     if (typeof rawSeries === 'string' && rawSeries.trim()) {
-      var series = rawSeries.trim();
-      candidates.push(series);
-      var dotStripped = series.replace(/\.[0-9A-Za-z]+$/, '');
-      if (dotStripped !== series) {
-        candidates.push(dotStripped);
-      }
-      var twoDigitStripped = series.replace(/\d{2}$/, '');
-      if (twoDigitStripped !== series) {
-        candidates.push(twoDigitStripped);
-      }
-      var threeDigitStripped = series.replace(/\d{3}$/, '');
-      if (threeDigitStripped !== series) {
-        candidates.push(threeDigitStripped);
-      }
+      candidates.push(rawSeries.trim());
     }
 
     for (var i = 0; i < candidates.length; i++) {
-      var hit = codeMap.get(candidates[i].toUpperCase());
-      if (hit) {
-        return hit;
+      var s = candidates[i].toUpperCase();
+      for (var n = s.length; n > 1; n--) {
+        if (!codeMap.get(s.slice(0, n))) {
+          continue;
+        }
+        if (/^[.+-]?[0-9]*$/.test(s.slice(n))) {
+          return codeMap.get(s.slice(0, n));
+        }
       }
     }
     return null;

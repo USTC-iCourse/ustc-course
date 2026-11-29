@@ -116,6 +116,15 @@ test('resolveCourseCode matches short code and courseries variants', () => {
   assert.equal(yexi.resolveCourseCode(codeMap, '', 'CS1001A.03'), 'CS1001A');
   assert.equal(yexi.resolveCourseCode(codeMap, '', 'PHYS1008B+01'), 'PHYS1008B+');
   assert.equal(yexi.resolveCourseCode(codeMap, '', 'UNKNOWN01'), null);
+
+  // The canonical code, not the courseries suffix, decides the match: the
+  // longest code wins over a shorter one a digit-stripping fallback would
+  // have found, and a prefix whose remainder is not a class suffix (here a
+  // letter) belongs to a different course and must not match.
+  const strict = yexi.buildCodeMap(['PHYS1008B', 'STAT2002', 'STAT200', 'CS1001']);
+  assert.equal(yexi.resolveCourseCode(strict, '', 'PHYS1008B+01'), 'PHYS1008B');
+  assert.equal(yexi.resolveCourseCode(strict, '', 'STAT200202'), 'STAT2002');
+  assert.equal(yexi.resolveCourseCode(strict, '', 'CS1001A.01'), null);
 });
 
 test('buildCourseUrl and buildCourseDataUrl encode special characters properly', () => {
