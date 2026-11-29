@@ -126,7 +126,9 @@ class YexiBookshelfTemplateTest(unittest.TestCase):
             review_per_term_dist=lambda: [],
         )
 
-    def test_desktop_and_mobile_navbars_include_yexi_link_and_script(self):
+    def test_navbars_do_not_link_yexi_site_but_script_is_loaded(self):
+        # Deliberate: 也西书架 is linked only from course pages, never from the
+        # site-wide navigation, so a third-party site is not promoted globally.
         layout_html = self.env.get_template('layout.html').render()
         layout_parser = TagCollector()
         layout_parser.feed(layout_html)
@@ -135,10 +137,7 @@ class YexiBookshelfTemplateTest(unittest.TestCase):
             t for t in layout_parser.tags
             if t['tag'] == 'a' and t['attrs'].get('href') == YEXI_SITE_URL
         ]
-        self.assertEqual(len(nav_links), 1)
-        self.assertEqual(nav_links[0]['text'].strip(), '资源')
-        self.assertEqual(nav_links[0]['attrs'].get('target'), '_blank')
-        self.assertIn('noopener', nav_links[0]['attrs'].get('rel', ''))
+        self.assertEqual(nav_links, [])
 
         scripts = [
             t for t in layout_parser.tags
@@ -155,9 +154,7 @@ class YexiBookshelfTemplateTest(unittest.TestCase):
             t for t in mobile_parser.tags
             if t['tag'] == 'a' and t['attrs'].get('href') == YEXI_SITE_URL
         ]
-        self.assertEqual(len(mobile_links), 1)
-        self.assertEqual(mobile_links[0]['text'].strip(), '资源')
-        self.assertEqual(mobile_links[0]['attrs'].get('target'), '_blank')
+        self.assertEqual(mobile_links, [])
 
     def test_course_detail_slot_renders_safely_with_and_without_term(self):
         tmpl = self.env.get_template('course.html')
