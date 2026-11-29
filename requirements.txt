@@ -20,7 +20,7 @@ tqdm==4.66.3
 html2text==2020.1.16
 markdown==3.8.1
 pytz==2026.3.post1
-werkzeug==3.1.6
+werkzeug==3.1.9
 cachelib==0.10.2
 email_validator==2.0.0
 gunicorn==22.0.0
