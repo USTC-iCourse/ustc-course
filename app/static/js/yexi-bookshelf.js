@@ -8,59 +8,66 @@
   'use strict';
 
   var SITE_BASE = 'https://twinjades.github.io/USTC_Study_Materials_Navigation/';
-  var INDEX_URL = SITE_BASE + 'data/agent/index.json';
-  var COURSE_DATA_BASE = SITE_BASE + 'data/agent/courses/';
-  var CACHE_KEY = 'icourse:yexi-bookshelf-index:v1';
-  var COUNT_CACHE_KEY = 'icourse:yexi-bookshelf-counts:v1';
+  var INDEX_URL = SITE_BASE + 'data/agent/course-counts.json';
+  var CACHE_KEY = 'icourse:yexi-bookshelf-counts:v2';
   var CACHE_TTL_MS = 6 * 60 * 60 * 1000;
   var STALE_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
   var FETCH_TIMEOUT_MS = 8000;
 
   /**
-   * Extract deduplicated, trimmed course codes that have resources from index.json.
+   * Extract deduplicated, trimmed course code -> positive integer count map
+   * from course-counts.json ({ schema_version: 1, counts: { code: n } }).
    */
-  function extractResourceCodes(payload) {
-    if (!payload || !Array.isArray(payload.courses)) {
-      return [];
+  function extractCourseCounts(payload) {
+    var result = Object.create(null);
+    if (
+      !payload ||
+      !payload.counts ||
+      typeof payload.counts !== 'object' ||
+      Array.isArray(payload.counts)
+    ) {
+      return result;
     }
     var seen = Object.create(null);
-    var codes = [];
-    for (var i = 0; i < payload.courses.length; i++) {
-      var item = payload.courses[i];
-      if (!item || item.has_resources !== true || typeof item.code !== 'string') {
+    var keys = Object.keys(payload.counts);
+    for (var i = 0; i < keys.length; i++) {
+      var rawCode = keys[i];
+      if (rawCode === '__proto__' || rawCode === 'constructor' || rawCode === 'prototype') {
         continue;
       }
-      var trimmed = item.code.trim();
+      var trimmed = rawCode.trim();
       if (!trimmed) {
+        continue;
+      }
+      var count = payload.counts[rawCode];
+      if (
+        typeof count !== 'number' ||
+        !isFinite(count) ||
+        count <= 0 ||
+        Math.floor(count) !== count
+      ) {
         continue;
       }
       var upper = trimmed.toUpperCase();
       if (!seen[upper]) {
         seen[upper] = true;
-        codes.push(trimmed);
+        result[trimmed] = count;
       }
     }
-    return codes;
-  }
-
-  /**
-   * Extract positive resource count from a single-course agent JSON payload.
-   */
-  function extractResourceCount(payload) {
-    if (!payload || !Array.isArray(payload.resources) || payload.resources.length <= 0) {
-      return null;
-    }
-    return payload.resources.length;
+    return result;
   }
 
   /**
    * Build an uppercase-keyed lookup map preserving each canonical course code.
+   * Accepts either an array of course codes or a counts map object.
    */
-  function buildCodeMap(codes) {
+  function buildCodeMap(codesOrCounts) {
     var map = new Map();
-    if (!Array.isArray(codes)) {
-      return map;
-    }
+    var codes = Array.isArray(codesOrCounts)
+      ? codesOrCounts
+      : codesOrCounts && typeof codesOrCounts === 'object'
+        ? Object.keys(codesOrCounts)
+        : [];
     for (var i = 0; i < codes.length; i++) {
       if (typeof codes[i] !== 'string') {
         continue;
@@ -118,10 +125,6 @@
 
   function buildCourseUrl(code) {
     return SITE_BASE + 'course.html?code=' + encodeURIComponent(code);
-  }
-
-  function buildCourseDataUrl(code) {
-    return COURSE_DATA_BASE + encodeURIComponent(encodeURIComponent(code)) + '.json';
   }
 
   function clearElement(el) {
@@ -192,7 +195,7 @@
     return false;
   }
 
-  function collectMatchedSlots(doc, codeMap) {
+  function collectMatchedSlots(doc, codeMap, counts) {
     if (!doc || typeof doc.querySelectorAll !== 'function') {
       return [];
     }
@@ -205,15 +208,22 @@
         slot.getAttribute('data-course-code'),
         slot.getAttribute('data-course-series')
       );
-      if (code && renderSlot(slot, code, doc)) {
-        matched.push({ slot: slot, code: code });
+      if (!code) {
+        continue;
+      }
+      var count =
+        counts && Object.prototype.hasOwnProperty.call(counts, code)
+          ? counts[code]
+          : null;
+      if (renderSlot(slot, code, doc, count)) {
+        matched.push({ slot: slot, code: code, count: count });
       }
     }
     return matched;
   }
 
-  function renderAllSlots(doc, codeMap) {
-    return collectMatchedSlots(doc, codeMap).length;
+  function renderAllSlots(doc, codeMap, counts) {
+    return collectMatchedSlots(doc, codeMap, counts).length;
   }
 
   function readCache(storage, now) {
@@ -229,7 +239,9 @@
       if (
         !parsed ||
         typeof parsed.fetchedAt !== 'number' ||
-        !Array.isArray(parsed.codes)
+        !parsed.counts ||
+        typeof parsed.counts !== 'object' ||
+        Array.isArray(parsed.counts)
       ) {
         return null;
       }
@@ -238,7 +250,7 @@
         return null;
       }
       return {
-        codes: parsed.codes,
+        counts: extractCourseCounts({ counts: parsed.counts }),
         isFresh: age < CACHE_TTL_MS,
       };
     } catch (e) {
@@ -246,76 +258,12 @@
     }
   }
 
-  function writeCache(storage, codes, now) {
+  function writeCache(storage, counts, now) {
     if (!storage || typeof storage.setItem !== 'function') {
       return;
     }
     try {
-      storage.setItem(CACHE_KEY, JSON.stringify({ fetchedAt: now, codes: codes }));
-    } catch (e) {
-      // Ignore quota / privacy-mode storage errors.
-    }
-  }
-
-  function readCountCacheMap(storage) {
-    if (!storage || typeof storage.getItem !== 'function') {
-      return {};
-    }
-    try {
-      var raw = storage.getItem(COUNT_CACHE_KEY);
-      if (!raw) {
-        return {};
-      }
-      var parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch (e) {
-      return {};
-    }
-  }
-
-  function readCountCache(storage, code, now) {
-    var map = readCountCacheMap(storage);
-    var entry = Object.prototype.hasOwnProperty.call(map, code) ? map[code] : null;
-    if (
-      !entry ||
-      typeof entry.count !== 'number' ||
-      entry.count <= 0 ||
-      typeof entry.fetchedAt !== 'number'
-    ) {
-      return null;
-    }
-    var age = now - entry.fetchedAt;
-    if (age < 0 || age > STALE_FALLBACK_MS) {
-      return null;
-    }
-    return {
-      count: entry.count,
-      isFresh: age < CACHE_TTL_MS,
-    };
-  }
-
-  function writeCountCache(storage, code, count, now) {
-    if (!storage || typeof storage.setItem !== 'function' || typeof count !== 'number' || count <= 0) {
-      return;
-    }
-    try {
-      var map = readCountCacheMap(storage);
-      var pruned = {};
-      var keys = Object.keys(map);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var item = map[k];
-        if (
-          item &&
-          typeof item.fetchedAt === 'number' &&
-          now - item.fetchedAt >= 0 &&
-          now - item.fetchedAt <= STALE_FALLBACK_MS
-        ) {
-          pruned[k] = item;
-        }
-      }
-      pruned[code] = { count: count, fetchedAt: now };
-      storage.setItem(COUNT_CACHE_KEY, JSON.stringify(pruned));
+      storage.setItem(CACHE_KEY, JSON.stringify({ fetchedAt: now, counts: counts }));
     } catch (e) {
       // Ignore quota / privacy-mode storage errors.
     }
@@ -369,62 +317,35 @@
             ? fetch
             : null,
       indexUrl: opts.indexUrl || INDEX_URL,
-      courseDataUrlFor: opts.courseDataUrlFor || buildCourseDataUrl,
       timeoutMs: typeof opts.timeoutMs === 'number' ? opts.timeoutMs : FETCH_TIMEOUT_MS,
     };
   }
 
   /**
-   * Load resource course codes from localStorage cache or network, with stale-cache fallback.
+   * Load course resource counts from localStorage cache or network, with stale-cache fallback.
    */
-  function loadResourceCodes(options) {
+  function loadCourseCounts(options) {
     var rt = resolveRuntimeOptions(options);
     var cached = readCache(rt.storage, rt.now);
     if (cached && cached.isFresh) {
-      return Promise.resolve(cached.codes);
+      return Promise.resolve(cached.counts);
     }
 
     if (typeof rt.fetchFn !== 'function') {
-      return Promise.resolve(cached ? cached.codes : []);
+      return Promise.resolve(cached ? cached.counts : Object.create(null));
     }
 
     return fetchJsonWithTimeout(rt.fetchFn, rt.indexUrl, rt.timeoutMs)
       .then(function (payload) {
-        var codes = extractResourceCodes(payload);
-        writeCache(rt.storage, codes, rt.now);
-        return codes;
-      })
-      .catch(function () {
-        return cached ? cached.codes : [];
-      });
-  }
-
-  /**
-   * Load the resource count for a single course from cache or its agent JSON file.
-   */
-  function loadCourseResourceCount(code, options) {
-    if (!code) {
-      return Promise.resolve(null);
-    }
-    var rt = resolveRuntimeOptions(options);
-    var cached = readCountCache(rt.storage, code, rt.now);
-    if (cached && cached.isFresh) {
-      return Promise.resolve(cached.count);
-    }
-    if (typeof rt.fetchFn !== 'function') {
-      return Promise.resolve(cached ? cached.count : null);
-    }
-
-    return fetchJsonWithTimeout(rt.fetchFn, rt.courseDataUrlFor(code), rt.timeoutMs)
-      .then(function (payload) {
-        var count = extractResourceCount(payload);
-        if (count !== null) {
-          writeCountCache(rt.storage, code, count, rt.now);
+        var counts = extractCourseCounts(payload);
+        if (Object.keys(counts).length > 0) {
+          writeCache(rt.storage, counts, rt.now);
+          return counts;
         }
-        return count;
+        return cached ? cached.counts : counts;
       })
       .catch(function () {
-        return cached ? cached.count : null;
+        return cached ? cached.counts : Object.create(null);
       });
   }
 
@@ -437,34 +358,12 @@
     if (!slots || slots.length === 0) {
       return Promise.resolve(0);
     }
-    return loadResourceCodes(options)
-      .then(function (codes) {
-        if (!codes || codes.length === 0) {
+    return loadCourseCounts(options)
+      .then(function (counts) {
+        if (!counts || Object.keys(counts).length === 0) {
           return 0;
         }
-        var matched = collectMatchedSlots(targetDoc, buildCodeMap(codes));
-        var detailUpdates = [];
-        for (var i = 0; i < matched.length; i++) {
-          (function (entry) {
-            if (entry.slot.getAttribute('data-yexi-course-slot') !== 'detail') {
-              return;
-            }
-            detailUpdates.push(
-              loadCourseResourceCount(entry.code, options)
-                .then(function (count) {
-                  if (typeof count === 'number' && count > 0) {
-                    renderSlot(entry.slot, entry.code, targetDoc, count);
-                  }
-                })
-                .catch(function () {
-                  // Keep base detail link without count on error.
-                })
-            );
-          })(matched[i]);
-        }
-        return Promise.all(detailUpdates).then(function () {
-          return matched.length;
-        });
+        return renderAllSlots(targetDoc, buildCodeMap(counts), counts);
       })
       .catch(function () {
         return 0;
@@ -484,21 +383,16 @@
   return {
     SITE_BASE: SITE_BASE,
     INDEX_URL: INDEX_URL,
-    COURSE_DATA_BASE: COURSE_DATA_BASE,
     CACHE_KEY: CACHE_KEY,
-    COUNT_CACHE_KEY: COUNT_CACHE_KEY,
     CACHE_TTL_MS: CACHE_TTL_MS,
     STALE_FALLBACK_MS: STALE_FALLBACK_MS,
-    extractResourceCodes: extractResourceCodes,
-    extractResourceCount: extractResourceCount,
+    extractCourseCounts: extractCourseCounts,
     buildCodeMap: buildCodeMap,
     resolveCourseCode: resolveCourseCode,
     buildCourseUrl: buildCourseUrl,
-    buildCourseDataUrl: buildCourseDataUrl,
     renderSlot: renderSlot,
     renderAllSlots: renderAllSlots,
-    loadResourceCodes: loadResourceCodes,
-    loadCourseResourceCount: loadCourseResourceCount,
+    loadCourseCounts: loadCourseCounts,
     initYexiBookshelf: initYexiBookshelf,
   };
 });

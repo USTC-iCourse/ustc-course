@@ -85,26 +85,23 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-test('extractResourceCodes filters has_resources=true and deduplicates', () => {
-  const codes = yexi.extractResourceCodes({
+test('extractCourseCounts keeps positive integer counts, trims, and deduplicates', () => {
+  const counts = yexi.extractCourseCounts({
     schema_version: 1,
-    courses: [
-      { code: '001046', name: '数值分析', has_resources: true },
-      { code: '001046 ', name: 'dup', has_resources: true },
-      { code: 'NOPE001', name: '未收录', has_resources: false },
-      { code: ' ', has_resources: true },
-      null,
-      { code: 'PHYS1008B+', name: '力学', has_resources: true },
-    ],
+    counts: {
+      '001046': 7,
+      '001046 ': 99,
+      'NOPE001': 0,
+      'NEG001': -3,
+      'FLOAT01': 1.5,
+      'STR001': '5',
+      ' ': 4,
+      'PHYS1008B+': 12,
+    },
   });
-  assert.deepEqual(codes, ['001046', 'PHYS1008B+']);
-});
-
-test('extractResourceCount handles valid, empty, and malformed payloads', () => {
-  assert.equal(yexi.extractResourceCount({ resources: [{ id: 1 }, { id: 2 }] }), 2);
-  assert.equal(yexi.extractResourceCount({ resources: [] }), null);
-  assert.equal(yexi.extractResourceCount({}), null);
-  assert.equal(yexi.extractResourceCount(null), null);
+  assert.deepEqual({ ...counts }, { '001046': 7, 'PHYS1008B+': 12 });
+  assert.deepEqual({ ...yexi.extractCourseCounts(null) }, {});
+  assert.deepEqual({ ...yexi.extractCourseCounts({ counts: [] }) }, {});
 });
 
 test('resolveCourseCode matches short code and courseries variants', () => {
@@ -127,18 +124,14 @@ test('resolveCourseCode matches short code and courseries variants', () => {
   assert.equal(yexi.resolveCourseCode(strict, '', 'CS1001A.01'), null);
 });
 
-test('buildCourseUrl and buildCourseDataUrl encode special characters properly', () => {
+test('buildCourseUrl encodes special characters properly', () => {
   assert.equal(
     yexi.buildCourseUrl('PHYS1008B+'),
     'https://twinjades.github.io/USTC_Study_Materials_Navigation/course.html?code=PHYS1008B%2B'
   );
   assert.equal(
-    yexi.buildCourseDataUrl('001046'),
-    'https://twinjades.github.io/USTC_Study_Materials_Navigation/data/agent/courses/001046.json'
-  );
-  assert.equal(
-    yexi.buildCourseDataUrl('PHYS1008B+'),
-    'https://twinjades.github.io/USTC_Study_Materials_Navigation/data/agent/courses/PHYS1008B%252B.json'
+    yexi.INDEX_URL,
+    'https://twinjades.github.io/USTC_Study_Materials_Navigation/data/agent/course-counts.json'
   );
 });
 
@@ -156,15 +149,12 @@ test('initYexiBookshelf exits without fetching when page has no slots', async ()
   assert.equal(fetchCalls, 0);
 });
 
-test('initYexiBookshelf renders detail with count from fresh caches without network', async () => {
+test('initYexiBookshelf renders detail with count and list badges from fresh cache without network', async () => {
   const now = 1_700_000_000_000;
   const storage = createMemoryStorage({
     [yexi.CACHE_KEY]: JSON.stringify({
       fetchedAt: now - 1000,
-      codes: ['001046', 'PHYS1008B+'],
-    }),
-    [yexi.COUNT_CACHE_KEY]: JSON.stringify({
-      '001046': { count: 7, fetchedAt: now - 1000 },
+      counts: { '001046': 7, 'PHYS1008B+': 12 },
     }),
   });
   const detailHit = createSlot('detail', '', '00104601');
@@ -209,7 +199,7 @@ test('initYexiBookshelf renders detail with count from fresh caches without netw
   assert.equal(listMiss.children.length, 0);
 });
 
-test('initYexiBookshelf fetches index and course resource count on cache miss', async () => {
+test('initYexiBookshelf fetches only compact course-counts.json on cache miss', async () => {
   const now = 1_700_000_000_000;
   const storage = createMemoryStorage();
   const detailSlot = createSlot('detail', '', 'STAT200202');
@@ -227,20 +217,9 @@ test('initYexiBookshelf fetches index and course resource count on cache miss', 
           ok: true,
           json: async () => ({
             schema_version: 1,
-            courses: [
-              { code: 'STAT2002', name: '概率论与数理统计', has_resources: true },
-              { code: 'EMPTY01', name: '无资料', has_resources: false },
-            ],
-          }),
-        };
-      }
-      if (url === yexi.buildCourseDataUrl('STAT2002')) {
-        return {
-          ok: true,
-          json: async () => ({
-            schema_version: 1,
-            code: 'STAT2002',
-            resources: new Array(62).fill({ id: 'x' }),
+            counts: {
+              STAT2002: 62,
+            },
           }),
         };
       }
@@ -248,74 +227,25 @@ test('initYexiBookshelf fetches index and course resource count on cache miss', 
     },
   });
 
-  assert.deepEqual(requestedUrls, [yexi.INDEX_URL, yexi.buildCourseDataUrl('STAT2002')]);
+  assert.deepEqual(requestedUrls, [yexi.INDEX_URL]);
   assert.equal(rendered, 1);
   assert.equal(detailSlot.style.display, '');
   const detailLink = detailSlot.children.find((c) => c.tagName === 'A');
   assert.equal(detailLink.textContent.trim(), '也西书架(62)');
 
-  const cachedIndex = JSON.parse(storage.getItem(yexi.CACHE_KEY));
-  assert.deepEqual(cachedIndex, { fetchedAt: now, codes: ['STAT2002'] });
-  const cachedCounts = JSON.parse(storage.getItem(yexi.COUNT_CACHE_KEY));
-  assert.deepEqual(cachedCounts, { STAT2002: { count: 62, fetchedAt: now } });
+  const cached = JSON.parse(storage.getItem(yexi.CACHE_KEY));
+  assert.deepEqual(cached, { fetchedAt: now, counts: { STAT2002: 62 } });
 });
 
-test('initYexiBookshelf does not fetch per-course JSON for list-only pages', async () => {
-  const now = 1_700_000_000_000;
-  const storage = createMemoryStorage({
-    [yexi.CACHE_KEY]: JSON.stringify({
-      fetchedAt: now - 1000,
-      codes: ['001046', 'STAT2002'],
-    }),
-  });
-  const doc = createFakeDocument([
-    createSlot('list', '', '00104601'),
-    createSlot('list', '', 'STAT200202'),
-  ]);
-  let fetchCalls = 0;
-  const rendered = await yexi.initYexiBookshelf(doc, {
-    now: () => now,
-    storage,
-    fetch: async () => {
-      fetchCalls++;
-      throw new Error('list slots should not fetch per-course JSON');
-    },
-  });
-  assert.equal(rendered, 2);
-  assert.equal(fetchCalls, 0);
-});
-
-test('initYexiBookshelf keeps detail link without count when count fetch fails', async () => {
-  const now = 1_700_000_000_000;
-  const storage = createMemoryStorage({
-    [yexi.CACHE_KEY]: JSON.stringify({
-      fetchedAt: now - 1000,
-      codes: ['001046'],
-    }),
-  });
-  const detailSlot = createSlot('detail', '', '00104601');
-  const rendered = await yexi.initYexiBookshelf(createFakeDocument([detailSlot]), {
-    now: () => now,
-    storage,
-    fetch: async () => ({ ok: false, status: 503 }),
-  });
-  assert.equal(rendered, 1);
-  assert.equal(detailSlot.style.display, '');
-  const detailLink = detailSlot.children.find((c) => c.tagName === 'A');
-  assert.equal(detailLink.textContent.trim(), '也西书架');
-  assert.equal(detailLink.getAttribute('target'), '_blank');
-  assert.equal(detailLink.getAttribute('rel'), 'noopener noreferrer');
-});
-
-test('initYexiBookshelf falls back to stale cache or degrades silently on index fetch failure', async () => {
+test('initYexiBookshelf falls back to stale cache or degrades silently on fetch failure', async () => {
   const now = 1_700_000_000_000;
   const staleStorage = createMemoryStorage({
     [yexi.CACHE_KEY]: JSON.stringify({
       fetchedAt: now - (yexi.CACHE_TTL_MS + 60_000),
-      codes: ['001046'],
+      counts: { '001046': 5 },
     }),
   });
-  const staleSlot = createSlot('list', '', '00104601');
+  const staleSlot = createSlot('detail', '', '00104601');
   const staleCount = await yexi.initYexiBookshelf(createFakeDocument([staleSlot]), {
     now: () => now,
     storage: staleStorage,
@@ -325,6 +255,8 @@ test('initYexiBookshelf falls back to stale cache or degrades silently on index 
   });
   assert.equal(staleCount, 1);
   assert.equal(staleSlot.style.display, '');
+  const staleLink = staleSlot.children.find((c) => c.tagName === 'A');
+  assert.equal(staleLink.textContent.trim(), '也西书架(5)');
 
   const emptySlot = createSlot('detail', '', '00104601');
   const emptyCount = await yexi.initYexiBookshelf(createFakeDocument([emptySlot]), {
