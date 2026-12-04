@@ -258,8 +258,6 @@ main() {
 
     log "deploying ${PREV_SHA:0:8} -> ${target:0:8}"
     git_ --no-pager log --oneline "${PREV_SHA}..${target}" | sed 's/^/      /'
-    PREV_DB_REV=$(db_revision)
-    log "database is at Alembic revision ${PREV_DB_REV:-none}"
 
     STAGE="checkout"
     git_ merge --ff-only "$target" >/dev/null
@@ -267,6 +265,13 @@ main() {
         log "submodule reference changed; updating submodules"
         git_ submodule update --init --recursive
     fi
+
+    # Read the schema revision with the new code, not the old.  An administrator
+    # applies a migration before its PR is merged, so the database is then at a
+    # revision only the new checkout's migrations/ knows; asked from the old
+    # checkout, `flask db current` cannot resolve it and reports nothing.
+    PREV_DB_REV=$(db_revision)
+    log "database is at Alembic revision ${PREV_DB_REV:-none}"
 
     STAGE="dependencies"
     install_requirements || abort "locked runtime is not provisioned"
