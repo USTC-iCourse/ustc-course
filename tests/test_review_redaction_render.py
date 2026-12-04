@@ -30,6 +30,7 @@ from app import app, db  # noqa: E402
 from app.models import Course, CourseTerm, Review, ReviewRedaction, User  # noqa: E402
 from app import redaction as R  # noqa: E402
 
+import sqlalchemy as sa  # noqa: E402
 from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMTEXT  # noqa: E402
 from sqlalchemy.ext.compiler import compiles  # noqa: E402
 
@@ -38,6 +39,14 @@ from sqlalchemy.ext.compiler import compiles  # noqa: E402
 @compiles(MEDIUMTEXT, 'sqlite')
 def _mysql_text_on_sqlite(type_, compiler, **kw):
     return 'TEXT'
+
+
+@sa.event.listens_for(sa.engine.Engine, 'connect')
+def _mysql_functions_on_sqlite(dbapi_connection, _record):
+    # Course.related_courses uses MySQL's IF(); SQLite only gained if() in
+    # 3.48, newer than the one on the CI runner.
+    dbapi_connection.create_function(
+        'IF', 3, lambda cond, then, other: then if cond else other)
 
 
 QUOTE = '史中史'
