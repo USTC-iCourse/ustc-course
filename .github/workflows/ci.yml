@@ -88,6 +88,7 @@ jobs:
           PYTHONPATH=. python tests/test_turnstile.py
           PYTHONPATH=. python tests/test_yexi_bookshelf.py
           PYTHONPATH=. python tests/test_course_preload.py
+          PYTHONPATH=. python tests/test_review_stage.py
           node --test tests/test_yexi_bookshelf.js
 
       - name: Run the course materials panel browser test

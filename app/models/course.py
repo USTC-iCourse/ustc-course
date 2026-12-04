@@ -535,6 +535,11 @@ class Course(db.Model):
     def review_rate_dist(self):
         return Counter([review.rate for review in self.reviews.with_entities(Review.rate)])
 
+    @cached_property
+    def review_stage_dist(self):
+        '''Review count by Review.stage; the None key counts unstated stages.'''
+        return Counter([review.stage for review in self.reviews.with_entities(Review.stage)])
+
     @property
     def teacher_names_display(self):
         if self.teachers_count == 0:
