@@ -90,6 +90,14 @@ jobs:
           PYTHONPATH=. python tests/test_course_preload.py
           node --test tests/test_yexi_bookshelf.js
 
+      - name: Run the course materials panel browser test
+        # Real-Chromium regression test for app/static/js/course-materials.js;
+        # it serves the script and fake course pages itself, so no app server.
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.65.1
+          npx playwright install --with-deps chromium
+          node tests/course-materials.js
+
   deploy:
     name: Deploy to AGIdock
     needs: ci

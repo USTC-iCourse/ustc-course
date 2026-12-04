@@ -16,15 +16,16 @@ function review(id, content) {
     return `<div class="ud-pd-md dashed review" id="review-${id}"><div class="review-content ck-content" id="review-content-${id}"><p>${content}</p></div></div>`;
 }
 
-function courseHtml(id, reviews, anonymous, cacheScope) {
+function courseHtml(id, reviews, anonymous, cacheScope, options = {}) {
     const teachers = Object.keys(teacherNames)
         .map(Number)
-        .filter(teacherId => teacherId !== id)
+        .filter(teacherId => teacherId !== id && !options.noTeachers)
         .map(teacherId => `<div class="ud-pd-sm"><a href="/course/${teacherId}/">${teacherNames[teacherId]}</a></div>`)
         .join('');
     return `<!doctype html><html><head><meta charset="utf-8"><title>课程 ${id}</title>
         <style>body{min-height:1800px}.review-content{min-height:80px}</style></head><body>
         <main>
+        <div class="ud-pd-sm course-materials" data-course-materials style="display:none"><strong>课程资料</strong>：<span data-course-materials-native hidden></span><span data-yexi-course-slot="detail" style="${options.yexi ? '' : 'display:none'}">${options.yexi ? '<a href="https://twinjades.github.io/USTC_Study_Materials_Navigation/course.html?code=001046" target="_blank" rel="noopener noreferrer"> 也西书架(7) </a>' : ''}</span></div>
         <div class="showmore-text ck-content review-content" id="course-intro"><a href="/uploads/files/intro.pdf">简介附件.pdf</a><a href="https://example.com/intro">简介链接</a></div>
         <div class="showmore-text ck-content review-content" id="course-summary"><a href="https://example.com/summary">AI 总结链接</a></div>
         <div class="review-content"><a href="https://example.com/admin">管理员公告链接</a></div>
@@ -69,7 +70,7 @@ async function makeHarness(browser, options = {}) {
         const visibleReviews = filtered ? { ...reviews, ...(options.filteredReviews || {}) } : reviews;
         await route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: courseHtml(id, visibleReviews, options.anonymous, session.cacheScope),
+            body: courseHtml(id, visibleReviews, options.anonymous, session.cacheScope, options),
         });
     });
     const page = await context.newPage();
@@ -78,7 +79,7 @@ async function makeHarness(browser, options = {}) {
 
 async function openPanel(page, id = 101, query = '') {
     await page.goto(`${origin}/course/${id}/${query}`);
-    await page.waitForSelector('#ustc-icourse-helper', { timeout: 2500 });
+    await page.waitForSelector('#ustc-icourse-helper', { state: 'attached', timeout: 2500 });
     await page.locator('#uih-tab').click();
     await page.locator('#uih-panel').waitFor({ state: 'visible' });
 }
@@ -97,6 +98,34 @@ test('collects files and links only from real reviews', async browser => {
         assert.equal(await h.page.locator('.uih-link', { hasText: '简介附件.pdf' }).count(), 0);
         assert.equal(await h.page.locator('.uih-link', { hasText: 'AI 总结链接' }).count(), 0);
         assert.equal(await h.page.locator('.uih-link', { hasText: '管理员公告链接' }).count(), 0);
+    } finally {
+        await h.context.close();
+    }
+});
+
+test('shares one materials row with the Yexi Bookshelf link', async browser => {
+    const h = await makeHarness(browser, { yexi: true });
+    try {
+        await openPanel(h.page);
+        assert.equal(await h.page.locator('[data-course-materials]').isVisible(), true);
+        assert.equal(await h.page.locator('#ustc-icourse-helper #uih-tab').count(), 0);
+        assert.match(await h.page.locator('#uih-tab').textContent(), /点评中的文件与链接\(2\)/);
+        const yexi = h.page.locator('#uih-yexi a');
+        assert.equal(await yexi.isVisible(), true);
+        assert.equal(await yexi.getAttribute('href'), 'https://twinjades.github.io/USTC_Study_Materials_Navigation/course.html?code=001046');
+        assert.equal(await yexi.textContent(), '也西书架(7)');
+    } finally {
+        await h.context.close();
+    }
+});
+
+test('keeps the materials row hidden when neither source has anything', async browser => {
+    const h = await makeHarness(browser, { noTeachers: true, reviews: { 101: review(1, '<p>没有附件</p>') } });
+    try {
+        await h.page.goto(`${origin}/course/101/`);
+        await h.page.waitForSelector('#ustc-icourse-helper', { state: 'attached', timeout: 2500 });
+        assert.equal(await h.page.locator('[data-course-materials]').isVisible(), false);
+        assert.equal(await h.page.locator('#uih-tab').isVisible(), false);
     } finally {
         await h.context.close();
     }
@@ -187,7 +216,7 @@ test('fetches other teachers only on demand and retries failures with cached dat
         const cachedPages = await h.page.evaluate(() => JSON.parse(localStorage.getItem('ustc-icourse-xc:101:user:1:Student:0')).pages.map(page => page.href).sort());
         assert.deepEqual(cachedPages, ['/course/101/', '/course/102/', '/course/103/']);
         await h.page.reload();
-        await h.page.waitForSelector('#ustc-icourse-helper');
+        await h.page.waitForSelector('#ustc-icourse-helper', { state: 'attached' });
         await h.page.locator('#uih-tab').click();
         h.served.length = 0;
         await h.page.locator('#uih-more').click();
@@ -243,7 +272,7 @@ test('does not treat a filtered source page as a complete cached course page', a
         await h.page.locator('.uih-item', { hasText: 'B 资料.pdf' }).locator('.uih-loc').click();
         const target = await opened;
         await target.waitForLoadState('load');
-        await target.waitForSelector('#ustc-icourse-helper');
+        await target.waitForSelector('#ustc-icourse-helper', { state: 'attached' });
         await target.locator('#uih-panel').waitFor({ state: 'visible' });
         assert.equal(await target.locator('#uih-more').textContent(), '继续搜集其余 1 位老师');
         assert.equal(await target.locator('#uih-more').isEnabled(), true);
@@ -285,7 +314,7 @@ test('restores cross-page results and locates both the material row and original
             }));
         }, { bFiles, cFiles });
         await h.page.reload();
-        await h.page.waitForSelector('#ustc-icourse-helper', { timeout: 2500 });
+        await h.page.waitForSelector('#ustc-icourse-helper', { state: 'attached', timeout: 2500 });
         await h.page.locator('#uih-tab').click();
         await h.page.locator('#uih-more').click();
         await h.page.waitForFunction(() => document.querySelector('#uih-more').textContent === '搜集完成');
@@ -296,7 +325,7 @@ test('restores cross-page results and locates both the material row and original
         await h.page.locator('.uih-item', { hasText: 'B 资料 20' }).locator('.uih-loc').click();
         const target = await opened;
         await target.waitForLoadState('load');
-        await target.waitForSelector('#ustc-icourse-helper', { timeout: 2500 });
+        await target.waitForSelector('#ustc-icourse-helper', { state: 'attached', timeout: 2500 });
         await target.locator('#uih-panel').waitFor({ state: 'visible' });
         const restored = await target.evaluate(() => {
             const row = Array.from(document.querySelectorAll('.uih-item')).find(item => item.textContent.includes('B 资料 20') && item.textContent.includes('本页点评'));

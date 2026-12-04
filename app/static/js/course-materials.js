@@ -5,13 +5,21 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * See licenses/ustc-icourse-helper-GPL-3.0.txt. Combination with the
  * AGPLv3 application is permitted by GPL-3.0 section 13.
+ *
+ * Modified for ustc-course in 2026-12: the panel is opened from the course
+ * page's shared "课程资料" row (next to the 也西书架 link) instead of a
+ * floating edge tab, and links to 也西书架 when that source has the course.
  */
 (function () {
     'use strict';
 
     const sideBar = document.querySelector('div.col-md-4.rl-pd-lg');
     const courseId = (location.pathname.match(/^\/course\/(\d+)\/?$/) || [])[1];
-    if (!courseId || !sideBar || document.getElementById('ustc-icourse-helper')) return;
+    // The panel is opened from the course page's single "课程资料" row, which it
+    // shares with the 也西书架 link rendered by yexi-bookshelf.js.
+    const slot = document.querySelector('[data-course-materials-native]');
+    if (!courseId || !sideBar || !slot || document.getElementById('ustc-icourse-helper')) return;
+    const materialsRow = slot.closest('[data-course-materials]');
 
     const reviewSel = 'div.review div.review-content';
 
@@ -80,10 +88,10 @@
 #ustc-icourse-helper button { font: inherit; cursor: pointer; min-height: 34px; border: 1px solid var(--uih-line); border-radius: 6px; background: #fff; color: var(--uih-blue); padding: 5px 10px; }
 #ustc-icourse-helper button:hover:not(:disabled) { background: #edf4fa; }
 #ustc-icourse-helper :is(a, button, input):focus-visible { outline: 2px solid var(--uih-blue); outline-offset: 2px; }
-#ustc-icourse-helper #uih-tab { width: 42px; padding: 10px 5px; border: 0; border-radius: 8px 0 0 8px; background: var(--uih-blue); color: #fff; box-shadow: 0 2px 8px #20364d26; }
-#uih-tab span { display: block; font-size: 12px; margin-top: 4px; }
-#uih-hint { position: absolute; right: 52px; top: 0; width: max-content; margin: 0; padding: 8px 12px; background: #fff; border: 1px solid var(--uih-line); border-radius: 8px; box-shadow: 0 2px 8px #20364d20; color: var(--uih-blue); }
-#uih-panel { position: fixed; right: 54px; left: auto; top: 50%; transform: translateY(-50%); width: 368px; max-width: calc(100vw - 68px); max-height: min(720px, calc(100vh - 32px)); max-height: min(720px, calc(100dvh - 32px)); margin: 0; padding: 0; flex-direction: column; background: #fff; color: #243746; border: 1px solid var(--uih-line); border-radius: 12px; box-shadow: 0 8px 32px #20364d26; overflow: hidden; }
+#uih-tab { padding: 0; border: 0; background: none; color: #28679c; font: inherit; cursor: pointer; }
+#uih-tab:hover { text-decoration: underline; }
+#uih-tab:focus-visible { outline: 2px solid #28679c; outline-offset: 2px; }
+#uih-panel { position: fixed; right: 16px; left: auto; top: 50%; transform: translateY(-50%); width: 368px; max-width: calc(100vw - 68px); max-height: min(720px, calc(100vh - 32px)); max-height: min(720px, calc(100dvh - 32px)); margin: 0; padding: 0; flex-direction: column; background: #fff; color: #243746; border: 1px solid var(--uih-line); border-radius: 12px; box-shadow: 0 8px 32px #20364d26; overflow: hidden; }
 #uih-panel[open] { display: flex; }
 #uih-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 8px; flex: none; }
 #uih-title { margin: 0; font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.5; color: #243746; }
@@ -108,6 +116,7 @@
 #uih-list .uih-teacher { color: var(--uih-muted); min-height: 24px; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 #uih-list .uih-loc { margin-left: auto; font-size: 12px; min-height: 32px; padding: 3px 9px; }
 #uih-empty { margin: 0; padding: 28px 4px; color: var(--uih-muted); text-align: center; }
+#uih-yexi { margin: 0 0 6px; font-size: 12px; color: var(--uih-muted); }
 #uih-foot { padding: 10px 14px 12px; flex: none; border-top: 1px solid var(--uih-line); background: #f8fafc; }
 #uih-status { margin: 0; color: var(--uih-muted); font-size: 12px; overflow-wrap: anywhere; }
 #uih-status.uih-warning { color: #92520a; }
@@ -117,7 +126,6 @@
 #ustc-icourse-helper .uih-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 480px) {
     #uih-panel { right: 12px; left: 12px; width: auto; max-width: none; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
-    #ustc-icourse-helper.uih-open #uih-tab { visibility: hidden; }
 }
 @media (pointer: coarse) {
     #ustc-icourse-helper :is(button, #uih-close, #uih-search, .uih-loc, .uih-teacher, .uih-link) { min-height: 44px; }
@@ -127,8 +135,6 @@
     const root = document.body.appendChild(document.createElement('div'));
     root.id = 'ustc-icourse-helper';
     root.innerHTML =
-        `<button id="uih-tab" type="button" aria-expanded="false" aria-controls="uih-panel">资料<span>0</span></button>` +
-        `<p id="uih-hint" hidden>课程资料在这里</p>` +
         `<dialog id="uih-panel" aria-labelledby="uih-title">` +
         `<header id="uih-head"><h2 id="uih-title">课程资料</h2><button id="uih-close" type="button" aria-label="收起课程资料" title="收起（Esc）">×</button></header>` +
         `<div id="uih-tools"><div id="uih-filters" role="group" aria-label="资料类型">` +
@@ -139,10 +145,14 @@
         `<input id="uih-search" type="search" placeholder="搜索文件名或链接" autocomplete="off">` +
         `<button id="uih-clear" type="button" hidden>清空</button></div><p id="uih-summary"></p></div>` +
         `<div id="uih-body"><ul id="uih-list" role="list"></ul><p id="uih-empty" hidden></p></div>` +
-        `<footer id="uih-foot"><p id="uih-status" role="status" aria-live="polite" aria-atomic="true"></p>` +
+        `<footer id="uih-foot"><p id="uih-yexi" hidden>更多学习资料：<a target="_blank" rel="noopener noreferrer"></a></p>` +
+        `<p id="uih-status" role="status" aria-live="polite" aria-atomic="true"></p>` +
         `<button id="uih-more" type="button">搜集其他老师资料</button></footer></dialog>`;
 
-    const tab = root.querySelector('#uih-tab');
+    slot.innerHTML =
+        `<button id="uih-tab" type="button" aria-expanded="false" aria-controls="uih-panel" aria-haspopup="dialog">` +
+        `<span class="glyphicon glyphicon-paperclip" aria-hidden="true"></span> 点评中的文件与链接(<span class="uih-count">0</span>)</button>`;
+    const tab = slot.querySelector('#uih-tab');
     const panel = root.querySelector('#uih-panel');
     const closeBtn = root.querySelector('#uih-close');
     const search = root.querySelector('#uih-search');
@@ -228,7 +238,7 @@
 
     function render(locateTarget = null) {
         const total = state.files.length + state.links.length;
-        tab.querySelector('span').textContent = total;
+        tab.querySelector('.uih-count').textContent = total;
         tab.setAttribute('aria-label', `课程资料，共 ${total} 项`);
         const labels = { all: `全部 ${total}`, files: `文件 ${state.files.length}`, links: `链接 ${state.links.length}` };
         root.querySelectorAll('[data-filter]').forEach(btn => {
@@ -394,14 +404,27 @@
         });
     }
 
+    // Mirror the 也西书架 link (rendered into the same row by yexi-bookshelf.js,
+    // possibly after this script runs) so the panel points at both sources.
+    function syncYexiLink() {
+        const source = document.querySelector('[data-yexi-course-slot="detail"] a[href]');
+        const line = root.querySelector('#uih-yexi');
+        line.hidden = !source;
+        if (source) {
+            const a = line.querySelector('a');
+            a.href = source.href;
+            a.textContent = source.textContent.trim() || '也西书架';
+        }
+    }
+
     function setOpen(open, focus = true) {
+        if (open) syncYexiLink();
         if (open !== panel.open) {
             if (open) panel.show();
             else panel.close();
         }
         root.classList.toggle('uih-open', open);
         tab.setAttribute('aria-expanded', String(open));
-        root.querySelector('#uih-hint').hidden = true;
         if (focus) (open ? closeBtn : tab).focus({ preventScroll: true });
     }
     tab.addEventListener('click', () => setOpen(!panel.open));
@@ -413,6 +436,13 @@
             setOpen(false);
         }
     });
+
+    // Show the trigger only when there is something to show or collect; the
+    // shared row stays hidden if neither this panel nor 也西书架 has content.
+    if (state.files.length + state.links.length || teachers.length) {
+        slot.hidden = false;
+        if (materialsRow) materialsRow.style.display = '';
+    }
 
     const locateParams = new URLSearchParams(location.hash.slice(1));
     const locateType = locateParams.get('uih-locate');
@@ -441,12 +471,4 @@
             status.textContent = '未找到要定位的原点评，页面内容可能已更新。';
         }
     }
-
-    try {
-        if (!localStorage.getItem('ustc-icourse-hint-seen')) {
-            root.querySelector('#uih-hint').hidden = false;
-            localStorage.setItem('ustc-icourse-hint-seen', '1');
-            setTimeout(() => { root.querySelector('#uih-hint').hidden = true; }, 6000);
-        }
-    } catch (e) { /* storage is optional */ }
 })();

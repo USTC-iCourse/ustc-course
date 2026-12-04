@@ -133,6 +133,14 @@
     }
   }
 
+  function revealMaterialsRow(slotEl) {
+    var row =
+      typeof slotEl.closest === 'function' ? slotEl.closest('[data-course-materials]') : null;
+    if (row && row.style) {
+      row.style.display = '';
+    }
+  }
+
   /**
    * Populate and reveal a course slot element using safe DOM APIs.
    */
@@ -144,12 +152,9 @@
     var href = buildCourseUrl(matchedCode);
 
     if (kind === 'detail') {
+      // The slot sits inside the course page's shared "课程资料" row, next to
+      // the native review-materials panel trigger; the row carries the label.
       clearElement(slotEl);
-      var label = doc.createElement('strong');
-      label.textContent = '课程资料';
-      slotEl.appendChild(label);
-      slotEl.appendChild(doc.createTextNode('：'));
-
       var link = doc.createElement('a');
       link.setAttribute('href', href);
       link.setAttribute('target', '_blank');
@@ -173,6 +178,7 @@
 
       slotEl.appendChild(link);
       slotEl.style.display = '';
+      revealMaterialsRow(slotEl);
       return true;
     }
 
