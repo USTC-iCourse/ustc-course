@@ -56,7 +56,7 @@ openai==3.14.1
 ordered-set==4.1.0
 packaging==26.3
 passlib==1.7.4
-pillow==12.3.0
+pillow==13.0.0
 pycparser==3.0
 pydantic==2.13.5
 pydantic-core==2.46.5
@@ -80,7 +80,7 @@ typing-extensions==4.16.0
 typing-inspection==0.4.4
 weasyprint==70.0
 webencodings==0.6.1
-werkzeug==3.1.6
+werkzeug==3.1.9
 wrapt==2.4.1
 wtforms==3.0.1
 zhconv==1.4.3
