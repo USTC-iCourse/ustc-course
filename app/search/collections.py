@@ -172,6 +172,11 @@ def review_documents(db, chunk: int = 2000, since=None) -> Iterator[Document]:
     """
     import sqlalchemy as sa
 
+    from app.redaction import active_redactions_by_review, redact_html
+
+    # Index the text readers see: a word an admin blacked out must not make
+    # the review findable by that word, nor surface in a snippet.
+    redactions = active_redactions_by_review(db)
     last_id = 0
     while True:
         rows = db.session.execute(
@@ -205,6 +210,8 @@ def review_documents(db, chunk: int = 2000, since=None) -> Iterator[Document]:
                 profile_hidden,
             ) = row
             last_id = rid
+            if rid in redactions:
+                content = redact_html(content, redactions[rid], wrap=False)
             norm = T.normalize(strip_html(content))
             meta = ["c:%d" % course_id, "a:%d" % author_id]
             if username and not anonymous and not profile_hidden:

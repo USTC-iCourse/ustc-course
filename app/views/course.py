@@ -249,7 +249,7 @@ def reviews(course_id):
     if reviews.total:
         str = ''
         for item in reviews.items:
-            str += item.content + '<a href=' + url_for('review.edit_review', review_id=item.id) +'>Edit</a><br>'
+            str += item.public_content + '<a href=' + url_for('course.new_review', course_id=course.id) +'>Edit</a><br>'
         return str
     else:
         return 'No reviews'

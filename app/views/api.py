@@ -194,6 +194,14 @@ def block_review():
     else:
         return jsonify(ok=False,message="A id must be given")
 
+def request_review_reindex():
+    '''The search index holds the masked text, and a redaction does not touch
+    the review's update_time, so the freshness overlay will not pick it up.
+    Ask for a rebuild instead; the index timer acts on it within minutes.'''
+    from app.search.builder import request_rebuild
+    request_rebuild(app, 'reviews')
+
+
 @api.route('/review/redact/', methods=['POST'])
 @login_required
 def redact_review():
@@ -261,6 +269,8 @@ def redact_review():
     )
     db.session.add(row)
     db.session.commit()
+    redact.forget_cached_redactions()
+    request_review_reindex()
     record_review_history(review, 'redact')
     return jsonify(ok=True, message="Success!", redaction_id=row.id, count=len(occurrences))
 
@@ -284,6 +294,8 @@ def unredact_review():
     row.revoked_at = datetime.utcnow()
     row.revoked_by_id = current_user.id
     db.session.commit()
+    redact.forget_cached_redactions()
+    request_review_reindex()
     if row.review:
         record_review_history(row.review, 'unredact')
     return jsonify(ok=True, message="Success!")

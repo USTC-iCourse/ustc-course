@@ -13,7 +13,7 @@ narrow jobs:
 * picking *which* occurrence to cover when the redaction is scoped to one, and
 * diagnosing what happened when the quote disappears after an edit.
 
-That second job is what ``diff_match_patch`` is for, and it is the reason a
+That second job is what the diff in ``remap`` is for, and it is the reason a
 plain "is the string still there?" check is not enough.  When the quote is
 gone, the two cases look identical from the new text alone:
 
@@ -27,13 +27,25 @@ with something spliced into it is the second.  Both mail the admins either way
 
 Offsets live in **plain-text** coordinates: the concatenation of the text nodes
 in document order, which is what ``html_to_text`` produces here and what a
-``TreeWalker(SHOW_TEXT)`` produces in ``static/js/review-redact.js``.  Diffing
-the HTML source instead would drown in noise the moment CKEditor rewrote a tag.
+``TreeWalker(SHOW_TEXT)`` produces on the admin redaction page.  Diffing the
+HTML source instead would drown in noise the moment CKEditor rewrote a tag.
+
+**Masking happens on the server.**  ``redact_html`` rewrites the review's HTML
+before it leaves the process, so the covered words are never in a page, a feed,
+an API response, the edit form, the search index or an AI-summary prompt.  The
+original text stays in ``reviews.content`` and is shown only on the admin-only
+redaction page.  Every reader-facing path goes through ``Review.public_content``
+(or ``active_redactions_by_review`` for the raw-SQL search indexer).
 '''
+
+import difflib
+import html
+import logging
+from collections import namedtuple
 
 import lxml.html
 
-from diff_match_patch import diff_match_patch
+logger = logging.getLogger(__name__)
 
 # A selection longer than this is almost certainly the admin meaning to block
 # the whole review rather than mask a word, and the column is sized to match.
@@ -41,7 +53,8 @@ MAX_QUOTE_LENGTH = 200
 
 # Subtrees whose text a browser would not show.  ``sanitize()`` already strips
 # both, so this only matters for content stored before that was tightened -- but
-# the JS skips the same two tags, and the two sides have to agree exactly.
+# the admin page's selection walk skips the same two tags, and the two sides
+# have to agree exactly.
 _SKIPPED_TAGS = ('script', 'style')
 
 # Verdicts returned by ``remap``.
@@ -126,76 +139,43 @@ def remap(old_text, new_text, start, end):
     if start is None or end is None or end <= start:
         return None, None, DELETED
 
-    dmp = diff_match_patch()
-    dmp.Diff_Timeout = 1.0
-    diffs = dmp.diff_main(old_text, new_text)
-    dmp.diff_cleanupSemantic(diffs)
+    # difflib rather than a third-party diff: the production runtime is a
+    # root-owned, lock-verified environment, and this needs nothing a standard
+    # library SequenceMatcher cannot do.  autojunk would discard common
+    # characters in long reviews and misalign the spans, so it is off.
+    matcher = difflib.SequenceMatcher(None, old_text, new_text, autojunk=False)
 
-    old_cursor = 0
-    new_cursor = 0
     new_start = None
     new_end = None
     kept = 0
     inserted_inside = 0
 
-    for op, chunk in diffs:
-        length = len(chunk)
-        if op == 0:  # EQUAL -- both cursors advance over the same characters
-            overlap_start = max(old_cursor, start)
-            overlap_end = min(old_cursor + length, end)
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == 'equal':
+            overlap_start = max(i1, start)
+            overlap_end = min(i2, end)
             if overlap_start < overlap_end:
                 if new_start is None:
-                    new_start = new_cursor + (overlap_start - old_cursor)
-                new_end = new_cursor + (overlap_end - old_cursor)
+                    new_start = j1 + (overlap_start - i1)
+                new_end = j1 + (overlap_end - i1)
                 kept += overlap_end - overlap_start
-            old_cursor += length
-            new_cursor += length
-        elif op == -1:  # DELETE -- consumed from the old text only
-            old_cursor += length
-        else:  # INSERT -- appears in the new text only
-            # Strictly inside: an insertion flush against either boundary is
-            # the author writing next to the span, not into it.
-            if start < old_cursor < end:
-                inserted_inside += length
-            new_cursor += length
+            continue
+        # 'insert', 'delete' or 'replace'.  Text that appears in the new
+        # version strictly inside the span is splicing; an insertion flush
+        # against either boundary is the author writing next to the span.
+        if j2 > j1:
+            if op == 'insert':
+                inside = start < i1 < end
+            else:  # replace: the old characters [i1, i2) were swapped out
+                inside = i1 < end and i2 > start and not (i1 <= start and i2 >= end)
+            if inside:
+                inserted_inside += j2 - j1
 
     if kept == 0:
         return None, None, DELETED
     if kept == end - start and inserted_inside == 0:
         return new_start, new_end, INTACT
     return new_start, new_end, TAMPERED
-
-
-MASK_CHAR = '█'
-
-# A trailing fragment shorter than this is more likely a coincidence than a
-# truncated quote, so it is left alone.  Mirrors MIN_PARTIAL_TAIL in
-# static/js/review-redact.js.
-MIN_PARTIAL_TAIL = 2
-
-
-def mask_text(text, quotes):
-    '''Cover every quoted stretch of a plain-text string with block characters.
-
-    Only the RSS feed needs this.  Every HTML page paints its masks in the
-    browser, where the reader's own text is walked; a feed reader runs no
-    JavaScript, so without this the words would reach subscribers untouched.
-
-    Mirrors the matching rules in ``static/js/review-redact.js``, including the
-    trailing partial: an abstract is cut to a fixed length and can slice a quote
-    in half, and the readable half must not be what survives.
-    '''
-    if not text or not quotes:
-        return text
-    for quote in quotes:
-        if not quote:
-            continue
-        text = text.replace(quote, MASK_CHAR * len(quote))
-        for length in range(len(quote) - 1, MIN_PARTIAL_TAIL - 1, -1):
-            if text.endswith(quote[:length]):
-                text = text[:-length] + MASK_CHAR * length
-                break
-    return text
 
 
 def normalize_quote(quote):
@@ -211,3 +191,231 @@ def normalize_quote(quote):
     if not quote or len(quote) > MAX_QUOTE_LENGTH:
         return None
     return quote
+
+
+# --------------------------------------------------------------------------
+# Server-side masking
+# --------------------------------------------------------------------------
+
+MASK_CHAR = '\u2588'  # █
+MASK_CLASS = 'review-redacted'
+MASK_TITLE = '本点评存在违反社区规范的内容，予以部分屏蔽'
+
+#: The fields ``redact_html`` reads from a redaction.  ``ReviewRedaction`` rows
+#: have them too; this is for callers (the search indexer) that read raw SQL.
+Redaction = namedtuple('Redaction', 'quote scope anchor_pos')
+
+
+def _text_slots(element):
+    """Every text slot of ``element`` in document order, as (owner, attr).
+
+    ``attr`` is ``'text'`` (the text before an element's first child) or
+    ``'tail'`` (the text after an element, before its next sibling).  The
+    concatenation of the slots is exactly ``html_to_text``: comments and
+    script/style contribute their tail but not their contents.
+    """
+    if isinstance(element.tag, str) and element.tag not in _SKIPPED_TAGS:
+        yield element, 'text'
+        for child in element:
+            for slot in _text_slots(child):
+                yield slot
+            yield child, 'tail'
+
+
+def covered_positions(text, redactions):
+    """The set of plain-text offsets ``redactions`` cover in ``text``."""
+    covered = set()
+    for row in redactions or ():
+        quote = getattr(row, 'quote', None)
+        if not quote:
+            continue
+        if (getattr(row, 'scope', None) or 'all') == 'once':
+            start = nearest_occurrence(text, quote, getattr(row, 'anchor_pos', None))
+            starts = [] if start is None else [start]
+        else:
+            starts = find_occurrences(text, quote)
+        for start in starts:
+            covered.update(range(start, start + len(quote)))
+    return covered
+
+
+def _runs(value, offset, covered):
+    """Split ``value`` (starting at plain-text ``offset``) into (masked, str) runs."""
+    runs = []
+    for index, char in enumerate(value):
+        masked = (offset + index) in covered
+        if runs and runs[-1][0] == masked:
+            runs[-1][1].append(char)
+        else:
+            runs.append((masked, [char]))
+    return [(masked, ''.join(chars)) for masked, chars in runs]
+
+
+def _mask_span(length):
+    span = lxml.html.Element('span')
+    span.set('class', MASK_CLASS)
+    span.set('title', MASK_TITLE)
+    span.text = MASK_CHAR * length
+    return span
+
+
+def redact_html(content, redactions, wrap=True):
+    """Return ``content`` with every redacted quote replaced by block characters.
+
+    The covered characters are *removed* from the markup, not hidden with CSS:
+    what leaves the server is ``█`` and nothing else.  Matching is on the plain
+    text, so a quote the author split across tags (``史<b>中</b>史``) is still
+    found and covered piece by piece.
+
+    ``wrap`` puts each covered run in ``<span class="review-redacted">`` for
+    display; the edit form passes ``False`` so the editor receives bare block
+    characters rather than markup the author would have to work around.
+
+    Attribute values (a link's href, an image's alt) are scrubbed as well.
+
+    A review with no redaction that matches anything is returned unchanged,
+    byte for byte -- the HTML is only re-serialised when something is masked.
+    """
+    if not content or not redactions:
+        return content
+    text = html_to_text(content)
+    covered = covered_positions(text, redactions)
+    quotes = [row.quote for row in redactions if getattr(row, 'quote', None)]
+    if not covered and not any(quote in content for quote in quotes):
+        return content
+
+    root = lxml.html.fragment_fromstring(content, create_parent='div')
+    slots = []
+    offset = 0
+    for owner, attr in _text_slots(root):
+        value = getattr(owner, attr) or ''
+        slots.append((owner, attr, value, offset))
+        offset += len(value)
+    # The serialised walk must address the same characters html_to_text saw;
+    # if it ever does not, refuse to guess and mask the whole review instead
+    # of risking a misplaced mask that leaves the quote readable.
+    if offset != len(text):
+        logger.error('redaction text walk disagrees with html_to_text; masking all')
+        return _mask_span(len(text)).text if not wrap else \
+            lxml.html.tostring(_mask_span(len(text)), encoding='unicode')
+
+    for owner, attr, value, start in slots:
+        if not value or not any((start + i) in covered for i in range(len(value))):
+            continue
+        runs = _runs(value, start, covered)
+        if not wrap:
+            setattr(owner, attr, ''.join(
+                MASK_CHAR * len(chunk) if masked else chunk for masked, chunk in runs))
+            continue
+        if attr == 'text':
+            parent, index = owner, 0
+        else:
+            parent = owner.getparent()
+            index = parent.index(owner) + 1
+        first_masked, first_chunk = runs[0]
+        setattr(owner, attr, None if first_masked else first_chunk)
+        if not first_masked:
+            runs = runs[1:]
+        previous = None
+        for masked, chunk in runs:
+            if masked:
+                previous = _mask_span(len(chunk))
+                parent.insert(index, previous)
+                index += 1
+            else:
+                previous.tail = chunk
+
+    # Attribute values are not text nodes, so the walk above never sees them,
+    # but a link's href or an image's alt can carry the same words.  Scrub every
+    # occurrence there regardless of scope -- there is no reader-visible
+    # position to choose between.
+    def scrub(value):
+        for quote in quotes:
+            value = value.replace(quote, MASK_CHAR * len(quote))
+        return value
+
+    for element in root.iter():
+        if not isinstance(element.tag, str) or element.tag in _SKIPPED_TAGS:
+            # Comments and script/style bodies are not reader text either, but
+            # they are still serialised -- scrub them the same way.
+            if element.text:
+                element.text = scrub(element.text)
+            if not isinstance(element.tag, str):
+                continue
+        for name, value in element.attrib.items():
+            scrubbed = scrub(value)
+            if scrubbed != value:
+                element.set(name, scrubbed)
+
+    out = html.escape(root.text, quote=False) if root.text else ''
+    for child in root:
+        out += lxml.html.tostring(child, encoding='unicode', with_tail=True)
+    return out
+
+
+_REQUEST_KEY = 'icourse.active_review_redactions'
+
+
+def _request_map():
+    """Active redactions keyed by review id, loaded once per request.
+
+    Cached on the request rather than on ``g``: ``g`` belongs to the app
+    context, which a long-lived context (a script, a test) shares across many
+    requests, and a stale map there would keep serving words an admin has
+    just covered.
+    """
+    from flask import request
+    mapping = request.environ.get(_REQUEST_KEY)
+    if mapping is None:
+        mapping = load_active_redactions()
+        request.environ[_REQUEST_KEY] = mapping
+    return mapping
+
+
+def load_active_redactions():
+    """Every active redaction on the site, keyed by review id.
+
+    One query per request rather than one per rendered review: a list page can
+    show fifty reviews, nearly all with nothing to mask.  Partial redaction is a
+    case-by-case answer to individual complaints, so the active set stays small
+    enough to fetch whole.
+    """
+    from app.models import ReviewRedaction
+    mapping = {}
+    for row in ReviewRedaction.query.filter_by(status='active').all():
+        mapping.setdefault(row.review_id, []).append(row)
+    return mapping
+
+
+def active_redactions(review):
+    """The active redactions of one review, for whatever context is rendering it.
+
+    There is deliberately no fallback to "no redactions" on a database error:
+    a page that cannot tell what to mask fails rather than publishing it.
+    """
+    if review is None or getattr(review, 'id', None) is None:
+        return []
+    from flask import has_request_context
+    if has_request_context():
+        return _request_map().get(review.id, [])
+    # Background work (the AI summary thread) has no request to cache on.
+    return [row for row in review.redactions if row.status == 'active']
+
+
+def forget_cached_redactions():
+    """Drop this request's cached map after a redaction is created or revoked."""
+    from flask import has_request_context, request
+    if has_request_context():
+        request.environ.pop(_REQUEST_KEY, None)
+
+
+def active_redactions_by_review(db):
+    """The same map as ``load_active_redactions``, via raw SQL, for the indexer."""
+    import sqlalchemy as sa
+    rows = db.session.execute(sa.text(
+        "SELECT review_id, quote, scope, anchor_pos FROM review_redactions "
+        "WHERE status = 'active'")).fetchall()
+    mapping = {}
+    for review_id, quote, scope, anchor_pos in rows:
+        mapping.setdefault(review_id, []).append(Redaction(quote, scope, anchor_pos))
+    return mapping

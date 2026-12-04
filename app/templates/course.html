@@ -427,8 +427,7 @@
           </ul>
           {% endif %}
 
-          <div class="review-content ck-content{% if review_has_redactions(review.id) %} review-redact-pending{% endif %}" id="review-content-{{ review.id }}" data-redact-target="{{ review.id }}"><p>{{ review.content|my_urlize(nofollow=true)|safe }}</p></div>
-          {% include 'review-redaction-data.html' %}
+          <div class="review-content ck-content" id="review-content-{{ review.id }}"><p>{{ review.public_content|my_urlize(nofollow=true)|safe }}</p></div>
 
           {% if review.filter_rule %}
           <div style="display:none;" class="review-filter-rule" id="review-filter-rule-{{ review.id }}">{{ review.filter_rule }}</div>

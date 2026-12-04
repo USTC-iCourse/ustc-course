@@ -168,6 +168,28 @@ def diagnose_redactions(review, old_content):
     return outcomes
 
 
+def keep_original_under_masks(review, old_content, new_content):
+    '''Undo the masking the edit form itself introduced.
+
+    The author's edit form is filled with ``Review.editable_content`` -- the
+    covered words already replaced by block characters, so the form cannot leak
+    them.  Saving that form unchanged (to fix a rating, say) would otherwise
+    write the block characters into ``reviews.content`` and destroy the
+    original that an admin may later want to restore.  When the submitted text
+    is exactly the masked text, the content did not change: keep the original.
+    Any real edit is taken as written, and ``diagnose_redactions`` reports it.
+    '''
+    rows = redact.active_redactions(review)
+    if not rows or not old_content or not new_content:
+        return new_content
+    masked = redact.redact_html(old_content, rows, wrap=False)
+    if masked == old_content:
+        return new_content
+    if redact.html_to_text(new_content).strip() == redact.html_to_text(masked).strip():
+        return old_content
+    return new_content
+
+
 def _send_redaction_alert(info):
     with app.app_context():
         try:
@@ -272,6 +294,9 @@ def new_review(course_id):
                 review.content = markdown.markdown(review.content)
             review.content, mentioned_users = editor_parse_at(review.content)
             review.content = sanitize(review.content)
+            if not is_new:
+                review.content = keep_original_under_masks(
+                    review, old_review.content, review.content)
 
             # allow cancel rating of an existing review
             if not request.form.get('difficulty'):

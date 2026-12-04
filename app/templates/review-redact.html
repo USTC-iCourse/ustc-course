@@ -28,7 +28,8 @@
           <span class="pull-right small localtime" style="display: none;">{{ review.update_time|utctime }}</span>
         </div>
 
-        {#- Shown unmasked: judging what to cover means reading what is there. -#}
+        {#- Shown unmasked: judging what to cover means reading what is there.
+             This admin-only page is the one place the original is rendered. -#}
         <div class="review-content ck-content" id="redact-source"><p>{{ review.content|my_urlize(nofollow=true)|safe }}</p></div>
       </div>
 
@@ -128,10 +129,10 @@
 <script>
  /* Turning a mouse selection into a redaction.
   *
-  * The offset sent along is measured the same way the server measures it and
-  * the same way static/js/review-redact.js measures it: the concatenation of
-  * the text nodes in document order.  All three have to agree, or an offset
-  * stored here would not address the text anyone else walks.
+  * The offset sent along is measured the same way the server measures it
+  * (app/redaction.py html_to_text): the concatenation of the text nodes in
+  * document order.  Both have to agree, or an offset stored here would not
+  * address the text the server masks.
   *
   * The offset only decides which occurrence a 'once'-scoped redaction covers;
   * the string itself is what the mask matches on.  The server snaps whatever

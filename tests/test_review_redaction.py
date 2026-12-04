@@ -5,22 +5,25 @@ feature rests on:
 
 * ``html_to_text`` produces exactly what a browser ``TreeWalker(SHOW_TEXT)``
   produces, because the offsets stored with a redaction are measured in that
-  coordinate system on the server and re-measured there in the browser; and
+  coordinate system by the admin page and on the server;
 * ``remap`` tells "the author deleted the offending words" apart from "the
-  author disguised them", which is the whole reason diff-match-patch is here.
+  author disguised them"; and
+* ``redact_html`` removes the covered words from the HTML itself, so nothing a
+  non-admin receives -- page, feed, edit form, index -- contains them.
+
+Every page, feed and form that renders a review is checked end to end in
+``tests/test_review_redaction_render.py``, against the app and SQLite.
+
+    PYTHONPATH=. python tests/test_review_redaction.py
 """
 
 import os
-import re
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import redaction as R  # noqa: E402
-
-JS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       'app', 'static', 'js', 'review-redact.js')
 
 
 class TestHtmlToText(unittest.TestCase):
@@ -120,7 +123,7 @@ class TestRemap(unittest.TestCase):
         self.assertEqual(verdict, R.INTACT)
 
     def test_replacing_the_whole_review_reads_as_deleted(self):
-        # diff-match-patch cannot distinguish this from an honest deletion, and
+        # The diff cannot distinguish this from an honest deletion, and
         # neither can anything else -- which is why every edit mails the admins.
         _start, _end, verdict = R.remap('史中史真的很水', '这门课其实还行', 0, 3)
         self.assertEqual(verdict, R.DELETED)
@@ -130,24 +133,63 @@ class TestRemap(unittest.TestCase):
         self.assertEqual(R.remap('abc', 'abc', None, None)[2], R.DELETED)
 
 
-class TestMaskText(unittest.TestCase):
-    def test_every_occurrence_is_covered(self):
-        self.assertEqual(R.mask_text('史中史很水，史中史', ['史中史']),
-                         '███很水，███')
+Q = R.Redaction
 
-    def test_a_truncated_quote_does_not_leave_its_head_readable(self):
-        # The list pages and the RSS feed cut an abstract to a fixed length,
-        # which can slice a quote in half.
-        self.assertEqual(R.mask_text('这门课就是史中', ['史中史']), '这门课就是██')
 
-    def test_a_one_character_tail_is_left_alone(self):
-        # Too short to tell a truncated quote from a coincidence.
-        self.assertEqual(R.mask_text('这门课就是史', ['史中史']), '这门课就是史')
+class TestRedactHtml(unittest.TestCase):
+    """The server-side mask: what leaves the process must not hold the words."""
 
-    def test_nothing_to_do(self):
-        self.assertEqual(R.mask_text('这门课很好', ['史中史']), '这门课很好')
-        self.assertEqual(R.mask_text('', ['史中史']), '')
-        self.assertEqual(R.mask_text('abc', []), 'abc')
+    def test_every_occurrence_is_replaced(self):
+        out = R.redact_html('<p>史中史很水，史中史</p>', [Q('史中史', 'all', 0)])
+        self.assertNotIn('史中史', out)
+        self.assertEqual(R.html_to_text(out), '███很水，███')
+        self.assertIn('class="review-redacted"', out)
+
+    def test_a_quote_split_across_tags_is_still_covered(self):
+        out = R.redact_html('<p>就是史<strong>中</strong>史，混</p>', [Q('史中史', 'all', 2)])
+        self.assertEqual(R.html_to_text(out), '就是███，混')
+        self.assertIn('<strong>', out)  # the markup around it survives
+
+    def test_once_scope_covers_only_the_anchored_occurrence(self):
+        text_html = '<p>史中史，后面又提了一次史中史</p>'
+        out = R.redact_html(text_html, [Q('史中史', 'once', 13)])
+        self.assertEqual(R.html_to_text(out), '史中史，后面又提了一次███')
+
+    def test_attributes_and_comments_are_scrubbed(self):
+        html_in = ('<p><a href="https://example.com/史中史" title="史中史">链接</a>'
+                   '<img alt="史中史" src="/x.png">史中史<!-- 史中史 --></p>')
+        out = R.redact_html(html_in, [Q('史中史', 'all', 2)])
+        self.assertNotIn('史中史', out)
+        # percent-encoding would be another way to leak it
+        self.assertNotIn('%E5%8F%B2', out.upper())
+
+    def test_the_edit_form_variant_has_no_wrapper_markup(self):
+        out = R.redact_html('<p>就是史中史</p>', [Q('史中史', 'all', 2)], wrap=False)
+        self.assertEqual(out, '<p>就是███</p>')
+
+    def test_text_outside_any_element_is_kept_and_escaped(self):
+        out = R.redact_html('a &lt;b&gt; 史中史<p>c</p>', [Q('史中史', 'all', 0)])
+        self.assertEqual(out, 'a &lt;b&gt; <span class="review-redacted" title="%s">███</span><p>c</p>'
+                         % R.MASK_TITLE)
+
+    def test_unmatched_redactions_leave_the_html_untouched(self):
+        original = '<p>这门课很好&nbsp;<br>真的</p>'
+        self.assertIs(R.redact_html(original, [Q('史中史', 'all', 0)]), original)
+        self.assertIs(R.redact_html(original, []), original)
+        self.assertIsNone(R.redact_html(None, [Q('史中史', 'all', 0)]))
+
+    def test_the_text_walk_agrees_with_html_to_text(self):
+        import lxml.html
+        samples = [
+            '<p>a<b>b</b>c</p><p>d</p>',
+            'lead<p>x<!-- c -->y</p>tail',
+            '<p>a</p><script>s</script><style>p{}</style><p>b</p>',
+            '<ul><li>一</li><li>二<em>三</em>四</li></ul>五',
+        ]
+        for sample in samples:
+            root = lxml.html.fragment_fromstring(sample, create_parent='div')
+            walked = ''.join(getattr(o, a) or '' for o, a in R._text_slots(root))
+            self.assertEqual(walked, R.html_to_text(sample), sample)
 
 
 class TestEndToEnd(unittest.TestCase):
@@ -192,34 +234,6 @@ class TestEndToEnd(unittest.TestCase):
         _s, _e, verdict = R.remap(R.html_to_text(self.ORIGINAL), new_text,
                                   pos, pos + len(quote))
         self.assertEqual(verdict, R.DELETED)
-
-
-class TestFrontendAgreement(unittest.TestCase):
-    """The browser re-implements the matching rules; keep the constants in step.
-
-    Running the real JS would mean adding node to CI for two numbers, so this
-    reads them out of the file instead.  It catches the drift that would matter:
-    a rule changed on one side only.
-    """
-
-    def setUp(self):
-        with open(JS_PATH, encoding='utf-8') as handle:
-            self.js = handle.read()
-
-    def test_partial_tail_threshold_matches(self):
-        found = re.search(r'MIN_PARTIAL_TAIL\s*=\s*(\d+)', self.js)
-        self.assertIsNotNone(found, 'MIN_PARTIAL_TAIL missing from review-redact.js')
-        self.assertEqual(int(found.group(1)), R.MIN_PARTIAL_TAIL)
-
-    def test_mask_character_matches(self):
-        found = re.search(r"MASK_CHAR\s*=\s*'(.)'", self.js)
-        self.assertIsNotNone(found, 'MASK_CHAR missing from review-redact.js')
-        self.assertEqual(found.group(1), R.MASK_CHAR)
-
-    def test_the_same_tags_are_skipped_on_both_sides(self):
-        for tag in R._SKIPPED_TAGS:
-            self.assertIn(tag.upper(), self.js,
-                          '%s is skipped on the server but not in the browser' % tag)
 
 
 if __name__ == '__main__':

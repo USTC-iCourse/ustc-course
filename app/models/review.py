@@ -135,7 +135,25 @@ class Review(db.Model):
 
     @property
     def content_text(self):
-        return html2text.html2text(self.content)
+        return html2text.html2text(self.public_content)
+
+    @property
+    def public_content(self):
+        '''The review HTML as every reader sees it: admin redactions replaced by
+        block characters on the server.  Use this, never ``content``, for
+        anything that leaves the process -- pages, feeds, the search index, AI
+        prompts.  ``content`` keeps the author's original words for the admin
+        redaction page and the edit history.'''
+        from app import redaction
+        return redaction.redact_html(self.content, redaction.active_redactions(self))
+
+    @property
+    def editable_content(self):
+        '''What the author's edit form is pre-filled with: masked like
+        ``public_content`` but with bare block characters, no wrapper markup.'''
+        from app import redaction
+        return redaction.redact_html(self.content, redaction.active_redactions(self),
+                                     wrap=False)
 
     @property
     def term_display(self):
@@ -181,9 +199,10 @@ class ReviewRedaction(db.Model):
     '''One stretch of text an admin has blacked out inside a single review.
 
     The review itself is never rewritten: ``reviews.content`` keeps the author's
-    original words, and the mask is painted over them at render time by
-    ``static/js/review-redact.js``.  That keeps the author's edit history honest
-    and makes a redaction revocable by flipping one row.
+    original words, and the covered characters are replaced on the server
+    whenever the review is rendered (``Review.public_content``), so they never
+    reach a non-admin.  That keeps the author's edit history honest and makes a
+    redaction revocable by flipping one row.
 
     What is stored is the *selected string*, not a character range, so ordinary
     edits elsewhere in the review cannot shake the mask loose.  See
@@ -223,16 +242,6 @@ class ReviewRedaction(db.Model):
     review = db.relationship('Review', backref=db.backref('redactions', lazy='select'))
     created_by = db.relationship('User', foreign_keys=[created_by_id])
     revoked_by = db.relationship('User', foreign_keys=[revoked_by_id])
-
-    def as_dict(self):
-        '''The shape handed to the frontend.  Deliberately minimal: the page
-        only needs to know what string to cover and which occurrence.'''
-        return {
-            'id': self.id,
-            'quote': self.quote,
-            'pos': self.anchor_pos,
-            'scope': self.scope or 'all',
-        }
 
 
 class ReviewComment(db.Model):

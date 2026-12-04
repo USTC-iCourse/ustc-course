@@ -70,7 +70,13 @@
       <div>
         <h4 class="grey">说几句吧！</h4>
         <div class="ud-pd-sm">
-          <textarea id="content-editor" name="content">{% if review.content %}{{ review.content }}{% endif %}</textarea>
+          {#- editable_content, not content: words an admin blacked out must not
+               come back to the browser through the edit form either. -#}
+          {% set editable = review.editable_content if review.id else review.content %}
+          {% if review.id and editable != review.content %}
+          <p class="text-muted small">管理员已涂黑这条点评中的部分文字，在下方显示为 █。如果修改点评正文，被涂黑的文字将以 █ 保存。</p>
+          {% endif %}
+          <textarea id="content-editor" name="content">{% if editable %}{{ editable }}{% endif %}</textarea>
         </div>
       </div>
 

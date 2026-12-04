@@ -89,6 +89,7 @@ jobs:
           PYTHONPATH=. python tests/test_yexi_bookshelf.py
           PYTHONPATH=. python tests/test_course_preload.py
           PYTHONPATH=. python tests/test_review_redaction.py
+          PYTHONPATH=. python tests/test_review_redaction_render.py
           node --test tests/test_yexi_bookshelf.js
 
   deploy:

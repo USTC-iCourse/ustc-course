@@ -14,6 +14,13 @@ disguise them.  ``app/redaction.py`` explains the reasoning in full.
 Nothing here touches ``reviews``: the author's text is never rewritten, and
 dropping this table restores the site to unmasked rendering.
 
+Deploying: the AGIdock runtime account has no schema privileges and deploy.sh
+refuses to deploy code whose Alembic head the database is not at.  An
+administrator must apply this revision (``flask db upgrade`` with the
+privileged credentials) *before* the merge reaches master.  The table is purely
+additive, so the code already serving tolerates it.  Once this code is serving,
+the table is required: every page that renders a review reads it.
+
 Revision ID: c1d4e8f20a37
 Revises: 7a2f4c9e1d38
 Create Date: 2026-09-02 12:00:00.000000
