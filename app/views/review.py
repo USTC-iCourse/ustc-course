@@ -1,6 +1,6 @@
 from flask import Blueprint,render_template,abort,redirect,url_for,request,abort,jsonify
 from flask_security import current_user,login_required
-from app.models import Course, Review, ReviewHistory
+from app.models import Course, Review, ReviewHistory, REVIEW_STAGES
 from app.forms import ReviewForm
 from app.utils import sanitize, editor_parse_at, contains_crisis_keywords, send_crisis_alert_email
 from flask_babel import gettext as _
@@ -28,6 +28,7 @@ def record_review_history(review, operation, commit=True):
     history.author_id = review.author_id
     history.course_id = review.course_id
     history.term = review.term
+    history.stage = review.stage
     history.publish_time = review.publish_time
     history.update_time = review.update_time
     history.is_anonymous = review.is_anonymous
@@ -166,6 +167,8 @@ def new_review(course_id):
                 review.gain = None
             if not request.form.get('rate'):
                 review.rate = None
+            if not request.form.get('stage'):
+                review.stage = None
 
             # check review ratings and reject partial ratings
             if review.difficulty and review.homework and review.grading and review.gain and review.rate:
@@ -238,7 +241,7 @@ def new_review(course_id):
     if form.is_ajax.data:
         return jsonify({'ok': False})
     else:
-        return render_template('new-review.html', form=form, course=course, review=review, polls=polls, message=message, is_new=is_new, title='写点评')
+        return render_template('new-review.html', form=form, course=course, review=review, polls=polls, stages=REVIEW_STAGES, message=message, is_new=is_new, title='写点评')
 
 
 @review.route('/delete/',methods=['POST'])
