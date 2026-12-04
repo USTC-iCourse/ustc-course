@@ -1,55 +1,11 @@
 {% extends "layout.html" %}
 {% block content %}
 
-<script src="/static/js/highcharts/highcharts.js"></script>
-<script src="/static/js/highcharts/exporting.js"></script>
-<script src="/static/js/highcharts/export-data.js"></script>
-<script src="/static/js/highcharts/accessibility.js"></script>
+<script src="/static/js/echarts/echarts.min.js"></script>
+<script src="/static/js/icourse-charts.js"></script>
 
 <link href="/static/css/bootstrap-datepicker3.min.css" rel="stylesheet">
 
-<style>
-.highcharts-figure,
-.highcharts-data-table table {
-    margin: 1em auto;
-}
-
-.highcharts-data-table table {
-    font-family: Verdana, sans-serif;
-    border-collapse: collapse;
-    border: 1px solid #ebebeb;
-    margin: 10px auto;
-    text-align: center;
-    width: 100%;
-    max-width: 500px;
-}
-
-.highcharts-data-table caption {
-    padding: 1em 0;
-    font-size: 1.2em;
-    color: #555;
-}
-
-.highcharts-data-table th {
-    font-weight: 600;
-    padding: 0.5em;
-}
-
-.highcharts-data-table td,
-.highcharts-data-table th,
-.highcharts-data-table caption {
-    padding: 0.5em;
-}
-
-.highcharts-data-table thead tr,
-.highcharts-data-table tr:nth-child(even) {
-    background: #f8f8f8;
-}
-
-.highcharts-data-table tr:hover {
-    background: #f1f7ff;
-}
-</style>
 
 <div class="container">
   <div class="row float-element">
@@ -112,61 +68,30 @@
              <span class="h4"><strong>Distribution of Review Ratings</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="review-rate-dist"></div>
-</figure>
+<div id="review-rate-dist"></div>
 <script>
-Highcharts.chart('review-rate-dist', {
-    chart: {
-        type: 'column'
-    },
-    exporting: {
-        filename: 'review-rate-distribution'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in review_rates %}
-	{{ tuple['rate'] }},
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: {
-        min: 0,
-        title: {
-            text: 'Number of Reviews'
-        }
-    },
-    tooltip: {
-	headerFormat: '<table>',
-	pointFormat: '<tr><td style="color:{series.color};padding:0"></td>' +
-            '<td style="padding:0"><b>{point.y}</b></td>' +
-	    '<td style="color:{series.color};padding:0"> reviews have a rating of </td>',
-        footerFormat: '<td style="padding:0"><b>{point.key}</b></td>' +
-	    '</tr></table>',
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('review-rate-dist', {
+    locale: 'EN',
+    filename: 'review-rate-distribution',
+    categories: [
+    {% for tuple in review_rates %}
+      '{{ tuple['rate'] }}',
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of Reviews' }],
     series: [{
-	name: 'Rating',
-        data: [
-        {% for tuple in review_rates %}
-	{{ tuple['count'] }},
-        {% endfor %}
-	]
-    }]
+      name: 'Rating',
+      type: 'column',
+      data: [
+      {% for tuple in review_rates %}
+        {{ tuple['count'] }},
+      {% endfor %}
+      ]
+    }],
+    tooltip: function (points) {
+      var p = points[0];
+      return p.marker + '<strong>' + p.y + '</strong> reviews have a rating of <strong>' + p.x + '</strong>';
+    }
 });
 </script>
       </div>
@@ -176,66 +101,34 @@ Highcharts.chart('review-rate-dist', {
              <span class="h4"><strong>Distribution of Course Ratings</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="course-rate-dist"></div>
-</figure>
+<div id="course-rate-dist"></div>
 <script>
-Highcharts.chart('course-rate-dist', {
-    chart: {
-        type: 'column'
-    },
-    exporting: {
-        filename: 'course-rate-distribution'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in course_rates %}
-	{% if tuple[0] < 10 %}
-	  "{{ tuple[0]|int }}-{{ tuple[0]|int + 1}}",
-	{% else %}
-	  {{ tuple[0] }},
-	{% endif %}
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: {
-        min: 0,
-        title: {
-            text: 'Number of Courses'
-        }
-    },
-    tooltip: {
-	headerFormat: '<table>',
-	pointFormat: '<tr><td style="color:{series.color};padding:0"></td>' +
-            '<td style="padding:0"><b>{point.y}</b></td>' +
-	    '<td style="color:{series.color};padding:0"> courses have an average rating of </td>',
-        footerFormat: '<td style="padding:0"><b>{point.key}</b></td>' +
-	    '<td style="color:{series.color};padding:0"></td>' +
-	    '</tr></table>',
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('course-rate-dist', {
+    locale: 'EN',
+    filename: 'course-rate-distribution',
+    categories: [
+    {% for tuple in course_rates %}
+    {% if tuple[0] < 10 %}
+      '{{ tuple[0]|int }}-{{ tuple[0]|int + 1 }}',
+    {% else %}
+      '{{ tuple[0]|int }}',
+    {% endif %}
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of Courses' }],
     series: [{
-	name: 'Course Average Rating',
-        data: [
-        {% for tuple in course_rates %}
-	{{ tuple[1] }},
-        {% endfor %}
-	]
-    }]
+      name: 'Course Average Rating',
+      type: 'column',
+      data: [
+      {% for tuple in course_rates %}
+        {{ tuple[1] }},
+      {% endfor %}
+      ]
+    }],
+    tooltip: function (points) {
+      var p = points[0];
+      return p.marker + '<strong>' + p.y + '</strong> courses have an average rating of <strong>' + p.x + '</strong>';
+    }
 });
 </script>
       </div>
@@ -247,81 +140,45 @@ Highcharts.chart('course-rate-dist', {
              <span class="h4"><strong>Distribution of Course Rating Count</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="num-reviews-per-course"></div>
-</figure>
+<div id="num-reviews-per-course"></div>
 <script>
-Highcharts.chart('num-reviews-per-course', {
-    chart: {
-        type: 'line'
-    },
-    exporting: {
-        filename: 'num-reviews-per-course'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in course_review_count_dist %}
-	{{ tuple[0] }},
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: [{
-        min: 0,
-        title: {
-            text: 'Number of Courses'
-        }
-    }],
-    tooltip: {
-        formatter: function() {
-            var s = [];
-            var point = this.points[1];
-            s.push('<span style="color:' + point.color + '">\u25CF</span> ' +
-                   '<strong>' + point.y + '</strong> courses have <strong>at least ' + point.x + '</strong> reviews<br>');
-            point = this.points[0];
-            s.push('<span style="color:' + point.color + '">\u25CF</span> ' +
-                   '<strong>' + point.y + '</strong> courses have <strong>exactly ' + point.x + '</strong> reviews<br>');
-            return s.join('');
-        },
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('num-reviews-per-course', {
+    locale: 'EN',
+    filename: 'num-reviews-per-course',
+    categories: [
+    {% for tuple in course_review_count_dist %}
+      '{{ tuple[0] }}',
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of Courses' }],
     series: [{
-        name: 'Number of courses with exactly N reviews',
-        type: 'column',
-        data: [
-        {% for tuple in course_review_count_dist %}
+      name: 'Number of courses with exactly N reviews',
+      type: 'column',
+      data: [
+      {% for tuple in course_review_count_dist %}
         {{ tuple[1] }},
-        {% endfor %}
-	    ]
+      {% endfor %}
+      ]
     }, {
-        name: 'Number of courses with at least N reviews',
-        type: 'spline',
-        color: '#fd7e14',
-        data: [
-        {% set total = namespace(value=0) %}
-        {% for tuple in course_review_count_dist %}
-        {% set total.value = total.value + tuple[1] %}
-        {% endfor %}
-
-        {% for tuple in course_review_count_dist %}
+      name: 'Number of courses with at least N reviews',
+      type: 'spline',
+      color: '#fd7e14',
+      data: [
+      {% set total = namespace(value=0) %}
+      {% for tuple in course_review_count_dist %}
+      {% set total.value = total.value + tuple[1] %}
+      {% endfor %}
+      {% for tuple in course_review_count_dist %}
         {{ total.value }},
-        {% set total.value = total.value - tuple[1] %}
-        {% endfor %}
-        ]
-    }]
+      {% set total.value = total.value - tuple[1] %}
+      {% endfor %}
+      ]
+    }],
+    tooltip: function (points) {
+      var exact = points[0], least = points[1];
+      return least.marker + '<strong>' + least.y + '</strong>' + ' courses have <strong>at least ' + least.x + '</strong> reviews' + '<br>' +
+             exact.marker + '<strong>' + exact.y + '</strong>' + ' courses have <strong>exactly ' + exact.x + '</strong> reviews';
+    }
 });
 </script>
       </div>
@@ -331,81 +188,45 @@ Highcharts.chart('num-reviews-per-course', {
              <span class="h4"><strong>Distribution of Review Count per User</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="num-reviews-per-user"></div>
-</figure>
+<div id="num-reviews-per-user"></div>
 <script>
-Highcharts.chart('num-reviews-per-user', {
-    chart: {
-        type: 'line'
-    },
-    exporting: {
-        filename: 'num-reviews-per-user'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in user_review_count_dist %}
-	{{ tuple[0] }},
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: [{
-        min: 0,
-        title: {
-            text: 'Number of Users'
-        }
-    }],
-    tooltip: {
-        formatter: function() {
-            var s = [];
-            var point = this.points[1];
-            s.push('<span style="color:' + point.color + '">\u25CF</span> ' +
-                   '<strong>' + point.y + '</strong> users have written <strong>at least ' + point.x + '</strong> reviews<br>');
-            point = this.points[0];
-            s.push('<span style="color:' + point.color + '">\u25CF</span> ' +
-                   '<strong>' + point.y + '</strong> users have written <strong>exactly ' + point.x + '</strong> reviews<br>');
-            return s.join('');
-        },
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('num-reviews-per-user', {
+    locale: 'EN',
+    filename: 'num-reviews-per-user',
+    categories: [
+    {% for tuple in user_review_count_dist %}
+      '{{ tuple[0] }}',
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of Users' }],
     series: [{
-        type: 'column',
-        name: 'Number of users who have written exactly N reviews',
-        data: [
-        {% for tuple in user_review_count_dist %}
+      name: 'Number of users who have written exactly N reviews',
+      type: 'column',
+      data: [
+      {% for tuple in user_review_count_dist %}
         {{ tuple[1] }},
-        {% endfor %}
-	    ]
+      {% endfor %}
+      ]
     }, {
-        type: 'spline',
-        name: 'Number of users who have written at least N reviews',
-        color: '#fd7e14',
-        data: [
-        {% set total = namespace(value=0) %}
-        {% for tuple in user_review_count_dist %}
-        {% set total.value = total.value + tuple[1] %}
-        {% endfor %}
-
-        {% for tuple in user_review_count_dist %}
+      name: 'Number of users who have written at least N reviews',
+      type: 'spline',
+      color: '#fd7e14',
+      data: [
+      {% set total = namespace(value=0) %}
+      {% for tuple in user_review_count_dist %}
+      {% set total.value = total.value + tuple[1] %}
+      {% endfor %}
+      {% for tuple in user_review_count_dist %}
         {{ total.value }},
-        {% set total.value = total.value - tuple[1] %}
-        {% endfor %}
-        ]
-    }]
+      {% set total.value = total.value - tuple[1] %}
+      {% endfor %}
+      ]
+    }],
+    tooltip: function (points) {
+      var exact = points[0], least = points[1];
+      return least.marker + '<strong>' + least.y + '</strong>' + ' users have written <strong>at least ' + least.x + '</strong> reviews' + '<br>' +
+             exact.marker + '<strong>' + exact.y + '</strong>' + ' users have written <strong>exactly ' + exact.x + '</strong> reviews';
+    }
 });
 </script>
       </div>
@@ -415,72 +236,38 @@ Highcharts.chart('num-reviews-per-user', {
              <span class="h4"><strong>Number of New Reviews per Month</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="new-reviews-per-month"></div>
-</figure>
+<div id="new-reviews-per-month"></div>
 <script>
-Highcharts.chart('new-reviews-per-month', {
-    chart: {
-        type: 'line'
-    },
-    exporting: {
-        filename: 'num-reviews-per-month'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in review_dates %}
-	"{{ tuple.publish_year }}-{{ tuple.publish_month if tuple.publish_month >= 10 else '0' ~ tuple.publish_month }}",
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: [{
-        min: 0,
-        title: {
-            text: 'Number of New Reviews per Month'
-        }
-    }, {
-        min: 0,
-        title: {
-            text: 'Total Number of Reviews'
-        },
-        opposite: true
-    }],
-    tooltip: {
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('new-reviews-per-month', {
+    locale: 'EN',
+    filename: 'num-reviews-per-month',
+    categories: [
+    {% for tuple in review_dates %}
+      '{{ tuple.publish_year }}-{{ tuple.publish_month if tuple.publish_month >= 10 else '0' ~ tuple.publish_month }}',
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of New Reviews per Month' }, { title: 'Total Number of Reviews' }],
     series: [{
-	name: 'Number of New Reviews per Month',
-        yAxis: 0,
-        data: [
-        {% for tuple in review_dates %}
-	{{ tuple.review_count }},
-        {% endfor %}
-	]
+      name: 'Number of New Reviews per Month',
+      type: 'line',
+      yAxis: 0,
+      data: [
+      {% for tuple in review_dates %}
+        {{ tuple.review_count }},
+      {% endfor %}
+      ]
     }, {
-	name: 'Total Number of Reviews',
-        color: '#fd7e14',
-        yAxis: 1,
-        data: [
-	{% set total = namespace(value=0) %}
-        {% for tuple in review_dates %}
-	{% set total.value = total.value + tuple.review_count %}
-	{{ total.value }},
-        {% endfor %}
-	]
+      name: 'Total Number of Reviews',
+      type: 'line',
+      yAxis: 1,
+      color: '#fd7e14',
+      data: [
+      {% set total = namespace(value=0) %}
+      {% for tuple in review_dates %}
+      {% set total.value = total.value + tuple.review_count %}
+        {{ total.value }},
+      {% endfor %}
+      ]
     }]
 });
 </script>
@@ -491,72 +278,38 @@ Highcharts.chart('new-reviews-per-month', {
              <span class="h4"><strong>Number of New Users per Month</strong></span>
         </div>
 
-<figure class="highcharts-figure">
-    <div id="num-users-per-month"></div>
-</figure>
+<div id="num-users-per-month"></div>
 <script>
-Highcharts.chart('num-users-per-month', {
-    chart: {
-        type: 'line'
-    },
-    exporting: {
-        filename: 'num-users-per-month'
-    },
-    title: {
-        text: ''
-    },
-    subtitle: {
-        text: ''
-    },
-    xAxis: {
-        categories: [
-        {% for tuple in user_reg_dates %}
-	"{{ tuple.reg_year }}-{{ tuple.reg_month if tuple.reg_month >= 10 else '0' ~ tuple.reg_month }}",
-        {% endfor %}
-        ],
-        crosshair: true
-    },
-    yAxis: [{
-        min: 0,
-        title: {
-            text: 'Number of New Users per Month'
-        }
-    }, {
-        min: 0,
-        title: {
-            text: 'Total Number of Users'
-        },
-        opposite: true
-    }],
-    tooltip: {
-        shared: true,
-        useHTML: true
-    },
-    plotOptions: {
-        column: {
-            pointPadding: 0.2,
-            borderWidth: 0
-        }
-    },
+IcourseCharts.render('num-users-per-month', {
+    locale: 'EN',
+    filename: 'num-users-per-month',
+    categories: [
+    {% for tuple in user_reg_dates %}
+      '{{ tuple.reg_year }}-{{ tuple.reg_month if tuple.reg_month >= 10 else '0' ~ tuple.reg_month }}',
+    {% endfor %}
+    ],
+    yAxes: [{ title: 'Number of New Users per Month' }, { title: 'Total Number of Users' }],
     series: [{
-	name: 'Number of New Users per Month',
-        yAxis: 0,
-        data: [
-        {% for tuple in user_reg_dates %}
-	{{ tuple.user_count }},
-        {% endfor %}
-	]
+      name: 'Number of New Users per Month',
+      type: 'line',
+      yAxis: 0,
+      data: [
+      {% for tuple in user_reg_dates %}
+        {{ tuple.user_count }},
+      {% endfor %}
+      ]
     }, {
-	name: 'Total Number of Users',
-        yAxis: 1,
-        color: '#fd7e14',
-        data: [
-	{% set total = namespace(value=0) %}
-        {% for tuple in user_reg_dates %}
-	{% set total.value = total.value + tuple.user_count %}
-	{{ total.value }},
-        {% endfor %}
-	]
+      name: 'Total Number of Users',
+      type: 'line',
+      yAxis: 1,
+      color: '#fd7e14',
+      data: [
+      {% set total = namespace(value=0) %}
+      {% for tuple in user_reg_dates %}
+      {% set total.value = total.value + tuple.user_count %}
+        {{ total.value }},
+      {% endfor %}
+      ]
     }]
 });
 </script>
