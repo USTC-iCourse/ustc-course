@@ -104,6 +104,8 @@ def view_course(course_id):
     ordering = request.args.get('sort_by', 'upvote', type=str)
     term = request.args.get('term', None, type=str)
     rating = request.args.get('rating', None, type=int)
+    # 1-3: a key of REVIEW_STAGES; 0: reviews that do not state a stage
+    stage = request.args.get('stage', None, type=int)
 
     sort_dict = {
             'upvote': '点赞最多',
@@ -132,6 +134,14 @@ def view_course(course_id):
     if rating and 1 <= rating <= 5:
         query = query.filter(or_(Review.rate==2*rating-1, Review.rate==2*rating))
 
+    # filter review by when it was written (not taken / before grades / after grades)
+    if stage in REVIEW_STAGES:
+        query = query.filter(Review.stage==stage)
+    elif stage == 0:
+        query = query.filter(Review.stage.is_(None))
+    else:
+        stage = None
+
     # sort review by keyword
     if ordering == 'pubtime_desc':
         query = query.order_by(Review.publish_time.desc())
@@ -150,7 +160,8 @@ def view_course(course_id):
 
     return render_template('course.html', course=course, course_rate = course.course_rate, reviews=reviews,
             related_courses=related_courses, teacher=teacher, same_teacher_courses=same_teacher_courses,
-            user=current_user, sort_by=ordering, term=term, rating=rating, sort_dict=sort_dict,
+            user=current_user, sort_by=ordering, term=term, rating=rating, stage=stage, stages=REVIEW_STAGES,
+            sort_dict=sort_dict,
             review_num=review_num, _anchor='my_anchor',
             title=course.name_with_teachers_short,
             description=str(course.rate.average_rate) + ' 分，' + str(course.rate.review_count) + ' 人评价')

@@ -2,10 +2,11 @@ from flask_wtf import FlaskForm
 from wtforms import (StringField, IntegerField, RadioField, TextAreaField, BooleanField)
 from wtforms.validators import (InputRequired, Optional, NumberRange)
 
-from app.models import Review
+from app.models import Review, REVIEW_STAGES
 
 class ReviewForm(FlaskForm):
     term = IntegerField('term',validators=[InputRequired()])
+    stage = IntegerField('stage',validators=[Optional(), NumberRange(min(REVIEW_STAGES), max(REVIEW_STAGES))])
     difficulty = IntegerField('grading',validators=[Optional(), NumberRange(1,3)])
     homework = IntegerField('homework',validators=[Optional(), NumberRange(1,3)])
     grading = IntegerField('grading',validators=[Optional(), NumberRange(1,3)])

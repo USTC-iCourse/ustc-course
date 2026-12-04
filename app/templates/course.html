@@ -334,16 +334,16 @@
           <span class="right-pd-sm weight-heavy">排序</span>
           <select name="sort_by" onchange="location=this.value">
             {% for key, label in sort_dict.items() %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=key, term=term, rating=rating, _anchor='review-anchor') }}" {% if key==sort_by %}selected{% endif %}>{{ label }}</option>
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=key, term=term, rating=rating, stage=stage, _anchor='review-anchor') }}" {% if key==sort_by %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
           <span class="left-pd-sm right-pd-sm weight-heavy">学期</span>
           <select name="term" onchange="location=this.value">
             {% if course.terms_count > 1 %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, rating=rating, _anchor='review-anchor') }}" {% if not term %}selected{% endif %}>全部</option>
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, rating=rating, stage=stage, _anchor='review-anchor') }}" {% if not term %}selected{% endif %}>全部</option>
             {% endif %}
             {% for item in course.review_term_list %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=item, rating=rating, _anchor='review-anchor') }}" {% if item==term %}selected{% endif %}>
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=item, rating=rating, stage=stage, _anchor='review-anchor') }}" {% if item==term %}selected{% endif %}>
             {{ item|term_display }} ({{ course.review_term_dist[item] }})
             </option>
             {% endfor %}
@@ -354,12 +354,24 @@
           <span class="right-pd-sm weight-heavy mobile">评分</span>
           <span class="left-pd-sm right-pd-sm weight-heavy desktop">评分</span>
           <select name="rating" onchange="location=this.value">
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, _anchor='review-anchor') }}" {% if not term %}selected{% endif %}>全部</option>
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, stage=stage, _anchor='review-anchor') }}" {% if not rating %}selected{% endif %}>全部</option>
             {% for n in range(5, 0, -1) %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=n, _anchor='review-anchor') }}" {% if n==rating %}selected{% endif %}>
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=n, stage=stage, _anchor='review-anchor') }}" {% if n==rating %}selected{% endif %}>
               {{ '★'*n }} ({{ course.review_rate_dist[2*n] + course.review_rate_dist[2*n-1] }})
             </option>
             {% endfor %}
+          </select>
+          <span class="left-pd-sm right-pd-sm weight-heavy">时段</span>
+          <select name="stage" onchange="location=this.value">
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, _anchor='review-anchor') }}" {% if stage is none %}selected{% endif %}>全部</option>
+            {% for key, label in stages.items() %}
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, stage=key, _anchor='review-anchor') }}" {% if key==stage %}selected{% endif %}>
+              {{ label }} ({{ course.review_stage_dist[key] }})
+            </option>
+            {% endfor %}
+            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, stage=0, _anchor='review-anchor') }}" {% if stage==0 %}selected{% endif %}>
+              未标注 ({{ course.review_stage_dist[None] }})
+            </option>
           </select>
           <span class="rl-pd-sm text-muted">{{ review_num }}条点评</span>
 
@@ -395,6 +407,9 @@
             {% endif %}
 
             <span class="left-pd-md">{{ review.term|term_display }}</span>
+            {% if review.stage_display %}
+            <span class="label label-default left-mg-sm review-stage-label" title="点评时段">{{ review.stage_display }}</span>
+            {% endif %}
 
             <span class="pull-right">
               {% if review.only_visible_to_student %}
