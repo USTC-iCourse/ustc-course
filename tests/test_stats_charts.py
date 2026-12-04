@@ -16,11 +16,11 @@ never touched.
 
 import json
 import os
-import re
 import subprocess
 import sys
 import unittest
 from decimal import Decimal
+from html.parser import HTMLParser
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -81,9 +81,47 @@ process.stdout.write(JSON.stringify(charts));
 '''
 
 
+class InlineScripts(HTMLParser):
+    '''Collects the text of every inline <script> element.'''
+
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self._current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'script' and not dict(attrs).get('src'):
+            self._current = []
+
+    def handle_data(self, data):
+        if self._current is not None:
+            self._current.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'script' and self._current is not None:
+            self.scripts.append(''.join(self._current))
+            self._current = None
+
+
+class TextOnly(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.text = []
+
+    def handle_data(self, data):
+        self.text.append(data)
+
+
+def text_of(html):
+    parser = TextOnly()
+    parser.feed(html)
+    return ''.join(parser.text)
+
+
 def run_chart_scripts(html):
-    scripts = [s for s in re.findall(r'<script>(.*?)</script>', html, re.S)
-               if 'IcourseCharts.render' in s]
+    parser = InlineScripts()
+    parser.feed(html)
+    scripts = [s for s in parser.scripts if 'IcourseCharts.render' in s]
     result = subprocess.run(['node', '-e', NODE_HARNESS, CHARTS_JS],
                             input=json.dumps(scripts), capture_output=True, text=True, check=True)
     return {chart['id']: chart for chart in json.loads(result.stdout)}
@@ -152,7 +190,7 @@ class SiteStatsChartsTest(unittest.TestCase):
     def test_chinese_page(self):
         charts = self.render('site-stats.html')
         self.check_common(charts, 'ZH')
-        tip = lambda chart_id: re.sub(r'<[^>]+>', '', charts[chart_id]['tooltip'])  # noqa: E731
+        tip = lambda chart_id: text_of(charts[chart_id]['tooltip'])  # noqa: E731
         self.assertEqual(tip('review-rate-dist'), '共有 1 个点评的评分为 2')
         self.assertEqual(tip('course-rate-dist'), '共有 3 门课程的平均分为 7-8 分')
         self.assertEqual(tip('num-reviews-per-course'), '7 门课程有至少 1 条点评4 门课程有恰好 1 条点评')
@@ -162,7 +200,7 @@ class SiteStatsChartsTest(unittest.TestCase):
     def test_english_page(self):
         charts = self.render('en/site-stats.html')
         self.check_common(charts, 'EN')
-        tip = lambda chart_id: re.sub(r'<[^>]+>', '', charts[chart_id]['tooltip'])  # noqa: E731
+        tip = lambda chart_id: text_of(charts[chart_id]['tooltip'])  # noqa: E731
         self.assertEqual(tip('review-rate-dist'), '1 reviews have a rating of 2')
         self.assertEqual(tip('num-reviews-per-course'),
                          '7 courses have at least 1 reviews4 courses have exactly 1 reviews')
