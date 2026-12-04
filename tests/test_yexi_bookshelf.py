@@ -39,7 +39,7 @@ def build_template_env():
         loader=FileSystemLoader(PROJECT_ROOT / 'app' / 'templates'),
         autoescape=select_autoescape(('html',)),
     )
-    env.globals['url_for'] = lambda endpoint, **values: f'/{endpoint}'
+    env.globals['url_for'] = lambda endpoint, **values: f'/{endpoint}/' + values.get('filename', '')
     env.globals['csrf_token'] = lambda: 'test-csrf-token'
     env.globals['current_user'] = SimpleNamespace(
         is_authenticated=False,
@@ -178,6 +178,22 @@ class YexiBookshelfTemplateTest(unittest.TestCase):
         self.assertEqual(slots[0]['attrs']['data-course-code'], '')
         self.assertEqual(slots[0]['attrs']['data-course-series'], 'PHYS1008B+01')
         self.assertIn('display:none', slots[0]['attrs'].get('style', ''))
+
+        # 也西书架 and the native review-materials panel share one hidden
+        # "课程资料" row; each script reveals it only when it has content.
+        rows = [t for t in parser.tags if 'data-course-materials' in t['attrs']]
+        self.assertEqual(len(rows), 1)
+        self.assertIn('display:none', rows[0]['attrs'].get('style', ''))
+        native = [t for t in parser.tags if 'data-course-materials-native' in t['attrs']]
+        self.assertEqual(len(native), 1)
+        self.assertIn('hidden', native[0]['attrs'])
+        self.assertEqual(html_with_term.count('<strong>课程资料</strong>'), 1)
+        scripts = [
+            t for t in parser.tags
+            if t['tag'] == 'script' and 'course-materials.js' in t['attrs'].get('src', '')
+        ]
+        self.assertEqual(len(scripts), 1)
+        self.assertEqual(scripts[0]['attrs'].get('data-cache-scope'), 'anonymous')
 
         html_without_term = tmpl.render(
             course=self._make_course(has_term=False),

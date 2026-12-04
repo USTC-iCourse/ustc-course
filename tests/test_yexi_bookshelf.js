@@ -267,3 +267,17 @@ test('initYexiBookshelf falls back to stale cache or degrades silently on fetch 
   assert.equal(emptyCount, 0);
   assert.equal(emptySlot.style.display, 'none');
 });
+
+test('renderSlot detail links only and reveals the shared course materials row', () => {
+  const row = { style: { display: 'none' } };
+  const slot = createSlot('detail', '', '00104601');
+  slot.closest = (selector) => (selector === '[data-course-materials]' ? row : null);
+  const doc = createFakeDocument([slot]);
+
+  assert.equal(yexi.renderSlot(slot, '001046', doc, 3), true);
+  assert.equal(slot.style.display, '');
+  assert.equal(row.style.display, '');
+  // The shared row carries the "课程资料" label; the slot holds only the link.
+  assert.deepEqual(slot.children.map((c) => c.tagName), ['A']);
+  assert.equal(slot.children[0].textContent.trim(), '也西书架(3)');
+});

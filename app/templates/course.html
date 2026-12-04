@@ -221,10 +221,17 @@
         <div class="ud-pd-sm">
           <strong>课程主页</strong>：{% if course.homepage and course.homepage != 'http://' %}<a href="{{ course.homepage }}">{{ course.homepage }}</a>{% else %}暂无（如果你知道，劳烦告诉我们！）{% endif %}
         </div>
-        <div class="ud-pd-sm yexi-course-materials" style="display:none"
-             data-yexi-course-slot="detail"
-             data-course-code="{{ course.latest_term.code if course.latest_term and course.latest_term.code else '' }}"
-             data-course-series="{{ course.latest_term.courseries if course.latest_term and course.latest_term.courseries else '' }}">
+        {# One materials row, two sources: course-materials.js fills the native
+           slot (files and links from reviews, opens its panel) and
+           yexi-bookshelf.js fills the 也西书架 slot.  Each script reveals the
+           row only when its source has something to show. #}
+        <div class="ud-pd-sm course-materials" data-course-materials style="display:none">
+          <strong>课程资料</strong>：
+          <span class="course-materials-source right-mg-md" data-course-materials-native hidden></span>
+          <span class="course-materials-source yexi-course-materials" style="display:none"
+                data-yexi-course-slot="detail"
+                data-course-code="{{ course.latest_term.code if course.latest_term and course.latest_term.code else '' }}"
+                data-course-series="{{ course.latest_term.courseries if course.latest_term and course.latest_term.courseries else '' }}"></span>
         </div>
 
         <div id="action-btn-group" class="ud-pd-md" style="display:none">
@@ -675,4 +682,5 @@
 
 {% block script %}
 {% include 'scripts/course-ajax.html' %}
+<script src="{{ url_for('static', filename='js/course-materials.js') }}" data-cache-scope="{% if current_user.is_authenticated %}user:{{ current_user.id }}:{{ current_user.identity }}:{{ current_user.is_admin|int }}{% else %}anonymous{% endif %}"></script>
 {% endblock %}

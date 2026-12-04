@@ -152,3 +152,11 @@ GNU Affero General Public License for more details.
 
 You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+### 第三方代码
+
+* `app/static/js/course-materials.js`（课程页「点评中的文件与链接」面板）改编自
+  [USTC Icourse Helper](https://github.com/quantai1314/ustc-icourse-helper) v1.5.3
+  （quantai1314，基于 PRO's USTC Helper），以 GPL-3.0 授权，完整许可证见
+  `licenses/ustc-icourse-helper-GPL-3.0.txt`。依 GPL-3.0 第 13 条与 AGPLv3
+  第 13 条，该文件与本项目组合发布；该文件本身仍适用 GPL-3.0，文件头保留了来源与修改说明。
