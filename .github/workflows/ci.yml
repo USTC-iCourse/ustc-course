@@ -88,8 +88,10 @@ jobs:
           PYTHONPATH=. python tests/test_turnstile.py
           PYTHONPATH=. python tests/test_yexi_bookshelf.py
           PYTHONPATH=. python tests/test_course_preload.py
+          PYTHONPATH=. python tests/test_stats_charts.py
           PYTHONPATH=. python tests/test_review_stage.py
           node --test tests/test_yexi_bookshelf.js
+          node --test tests/test_icourse_charts.js
 
       - name: Run the course materials panel browser test
         # Real-Chromium regression test for app/static/js/course-materials.js;

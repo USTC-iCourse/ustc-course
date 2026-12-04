@@ -138,7 +138,7 @@ PYTHONPATH=. python3 tests/search_benchmark.py       # 延迟与召回率基准
 
 ## License
 
-AGPLv3（不包含 CKEditor 5 与 Highcharts）
+AGPLv3（不包含 `app/static/` 下的第三方库，它们使用各自的许可证，例如 CKEditor 5 为 GPL-2.0-or-later，Apache ECharts 为 Apache-2.0）
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as published by
