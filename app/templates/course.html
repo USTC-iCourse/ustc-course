@@ -362,17 +362,18 @@
             {% endfor %}
           </select>
           <span class="left-pd-sm right-pd-sm weight-heavy">时段</span>
-          <select name="stage" onchange="location=this.value">
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, _anchor='review-anchor') }}" {% if stage is none %}selected{% endif %}>全部</option>
-            {% for key, label in stages.items() %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, stage=key, _anchor='review-anchor') }}" {% if key==stage %}selected{% endif %}>
-              {{ label }} ({{ course.review_stage_dist[key] }})
-            </option>
-            {% endfor %}
-            <option value="{{ url_for('course.view_course', course_id=course.id, sort_by=sort_by, term=term, rating=rating, stage=0, _anchor='review-anchor') }}" {% if stage==0 %}selected{% endif %}>
-              未标注 ({{ course.review_stage_dist[None] }})
-            </option>
-          </select>
+          <form method="get" action="{{ url_for('course.view_course', course_id=course.id, _anchor='review-anchor') }}" style="display: inline;">
+            {% if sort_by %}<input type="hidden" name="sort_by" value="{{ sort_by }}">{% endif %}
+            {% if term %}<input type="hidden" name="term" value="{{ term }}">{% endif %}
+            {% if rating %}<input type="hidden" name="rating" value="{{ rating }}">{% endif %}
+            <select name="stage" onchange="this.form.submit()">
+              <option value="" {% if stage is none %}selected{% endif %}>全部</option>
+              {% for key, label in stages.items() %}
+              <option value="{{ key }}" {% if key==stage %}selected{% endif %}>{{ label }} ({{ course.review_stage_dist[key] }})</option>
+              {% endfor %}
+              <option value="0" {% if stage==0 %}selected{% endif %}>未标注 ({{ course.review_stage_dist[None] }})</option>
+            </select>
+          </form>
           <span class="rl-pd-sm text-muted">{{ review_num }}条点评</span>
 
           <p class="mobile"></p>

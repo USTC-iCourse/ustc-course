@@ -38,6 +38,13 @@ from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMTEXT  # noqa: E402
 from sqlalchemy.ext.compiler import compiles  # noqa: E402
 
 
+# Course.course_rate orders by MySQL's IF(); SQLite only has it from 3.48.
+@sa.event.listens_for(sa.engine.Engine, 'connect')
+def _mysql_if_on_sqlite(dbapi_connection, connection_record):
+    if dbapi_connection.__class__.__module__.startswith('sqlite3'):
+        dbapi_connection.create_function('IF', 3, lambda cond, a, b: a if cond else b)
+
+
 @compiles(LONGTEXT, 'sqlite')
 @compiles(MEDIUMTEXT, 'sqlite')
 def _mysql_text_on_sqlite(type_, compiler, **kw):
@@ -148,13 +155,18 @@ class ReviewStageViewTest(unittest.TestCase):
 
     def test_unknown_stage_filter_shows_everything(self):
         self.assertEqual(self.course_page(stage=7)[1], set(self.user_ids[:4]))
+        # what the filter form submits for 全部
+        self.assertEqual(self.course_page(stage='')[1], set(self.user_ids[:4]))
 
     def test_filter_shows_counts_and_keeps_other_filters(self):
         html, _ = self.course_page(stage=3, sort_by='pubtime')
         self.assertIn('已出分 (1)', html)
         self.assertIn('未标注 (1)', html)
-        # changing the term or rating keeps the stage, and vice versa
+        # changing the sort, term or rating keeps the stage ...
         self.assertRegex(html, r'sort_by=pubtime[^"]*stage=3|stage=3[^"]*sort_by=pubtime')
+        # ... and changing the stage keeps the sort
+        self.assertIn('<input type="hidden" name="sort_by" value="pubtime">', html)
+        self.assertRegex(html, r'<option value="3" selected>已出分 \(1\)</option>')
 
     def test_writing_and_editing_a_review_stores_the_stage(self):
         user_id = self.user_ids[4]
