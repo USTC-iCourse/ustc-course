@@ -1,5 +1,6 @@
 from datetime import datetime
-from flask import url_for, Markup
+from flask import url_for
+from markupsafe import Markup
 from app import db
 from decimal import Decimal
 from sqlalchemy import orm, cast, Float
@@ -599,6 +600,35 @@ class Course(db.Model):
             return self.terms[0]
         except:
             return None
+
+    @staticmethod
+    def preload_latest_terms(courses):
+        """Populate Course.latest_term for a page of courses in one query.
+
+        latest_term is a cached_property backed by the lazy='dynamic' terms
+        relationship, so rendering N course rows would otherwise run N
+        SELECT ... ORDER BY term DESC LIMIT 1 queries (course-list.html and
+        search.html both hit this).  Since cached_property stores its result
+        in the instance __dict__, pre-filling it makes every later access --
+        latest_term, courseries, kcid, ... -- free.
+
+        The ordering must stay in sync with the terms relationship
+        (order_by='desc(CourseTerm.term)' above): the first term row seen per
+        course is the latest one, i.e. what terms[0] would return.
+        """
+        course_list = list(courses)
+        ids = [c.id for c in course_list if c.id is not None]
+        if not ids:
+            return
+        rows = (CourseTerm.query
+                .filter(CourseTerm.course_id.in_(ids))
+                .order_by(CourseTerm.course_id, CourseTerm.term.desc())
+                .all())
+        latest = {}
+        for term in rows:
+            latest.setdefault(term.course_id, term)
+        for c in course_list:
+            c.__dict__['latest_term'] = latest.get(c.id)
 
     @cached_property
     def term_ids(self):

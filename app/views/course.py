@@ -75,6 +75,9 @@ def index():
         # default sort by rating
         courses_page = course_query.join(CourseRate).order_by(Course.QUERY_ORDER()).paginate(page=page, per_page=per_page)
 
+    # course-list.html renders course.latest_term per row; batch it to avoid an N+1
+    Course.preload_latest_terms(courses_page.items)
+
     return render_template('course-index.html', courses=courses_page,
             course_type=course_type, course_type_dict=course_type_dict, sort_by=sort_by,
             title='课程列表', deptlist=deptlist, this_module='course.index')

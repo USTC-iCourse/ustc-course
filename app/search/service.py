@@ -142,7 +142,10 @@ def _hydrate_courses(db, ids: np.ndarray) -> List:
     wanted = [int(i) for i in ids]
     rows = Course.query.filter(Course.id.in_(wanted)).all()
     by_id = {row.id: row for row in rows}
-    return [by_id[i] for i in wanted if i in by_id]
+    items = [by_id[i] for i in wanted if i in by_id]
+    # course-list.html renders course.latest_term per row; batch it to avoid an N+1
+    Course.preload_latest_terms(items)
+    return items
 
 
 def _related_course_ids(seg: Segment, plan: Plan) -> List[int]:

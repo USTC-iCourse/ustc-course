@@ -1,10 +1,12 @@
 from itsdangerous import URLSafeTimedSerializer
 from flask_mail import Mail,Message
 from . import app
-from flask import render_template, url_for, Markup, g
+from flask import render_template, url_for, g
+from werkzeug.utils import secure_filename
+from markupsafe import Markup
 from random import randint
 from datetime import datetime
-from app.models import ImageStore, User, ReviewRedaction
+from app.models import ImageStore, Teacher, User, ReviewRedaction
 import hashlib
 import os
 from lxml.html.clean import Cleaner
@@ -14,7 +16,6 @@ from PIL import Image
 from email.utils import format_datetime
 import lxml.html
 from hashlib import sha256
-import pdfkit
 from app.views.search import filter
 from app import redaction
 import os
@@ -53,7 +54,7 @@ def verify_turnstile(response_token):
         return result.get('success', False)
     except Exception as e:
         logger.warning('Turnstile verification failed: %s', e)
-        return True
+        return False
 
 
 def rand_str():
@@ -223,12 +224,15 @@ def allowed_file(filename,type):
 def handle_upload(file,type):
     ''' type is the file type,for example:image.
     more file type to be added in the future.'''
+    directories = {'image': 'images', 'file': 'files'}
+    if type not in directories:
+        return False, 'Unsupported upload type'
     if file and allowed_file(file.filename,type):
         old_filename = file.filename
         file_suffix = old_filename.split('.')[-1]
-        new_filename = rand_str() + '.' + file_suffix
+        new_filename = secure_filename(rand_str() + '.' + file_suffix)
         try:
-            upload_path = os.path.join(app.config['UPLOAD_FOLDER'],type+'s/')
+            upload_path = os.path.join(app.config['UPLOAD_FOLDER'], directories[type])
             file.save(os.path.join(upload_path, new_filename))
         except FileNotFoundError:
             os.makedirs(upload_path)
@@ -672,13 +676,70 @@ def validate_username(username, check_db=True):
         return ('此用户名已被他人使用！')
     return 'OK'
 
+# USTC issues @mail.ustc.edu.cn to students and @ustc.edu.cn to staff, so the
+# domain someone registers with silently declares their identity.  Nothing in a
+# single email box shows that, and a student who drops the `mail.` becomes a
+# Teacher whose activation mail goes to a mailbox that does not exist.  The
+# signup form, the identity binding and the recovery form all read the mapping
+# from here so that they cannot drift apart.
+EMAIL_DOMAIN_IDENTITY = {
+    'mail.ustc.edu.cn': 'Student',
+    'ustc.edu.cn': 'Teacher',
+}
+
+EMAIL_LOCAL_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!#$%&'*+/=?^_`{|}~-")
+
+
+def identity_for_email(email):
+    '''The identity a USTC address implies, or None if the domain is not ours.'''
+    return EMAIL_DOMAIN_IDENTITY.get(email.rpartition('@')[2].lower())
+
+
 def validate_email(email):
-    regex = re.compile("[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@(mail\.)?ustc\.edu\.cn")
-    if not regex.fullmatch(email):
+    local, separator, domain = email.rpartition('@')
+    if (not separator or not local or len(email) > 254 or len(local) > 64
+            or domain not in EMAIL_DOMAIN_IDENTITY
+            or any(char not in EMAIL_LOCAL_CHARS for char in local)):
         return ('必须使用科大邮箱注册!')
     if User.query.filter_by(email=email).first():
         return ('此邮件地址已被注册！')
     return 'OK'
+
+
+def validate_email_parts(prefix, domain):
+    '''Validate the two halves of the address the signup form now collects.
+
+    The prefix box exists so that the domain cannot be mistyped; a prefix that
+    still carries an @ is someone pasting a whole address into it, which is
+    worth saying plainly rather than reporting as a malformed mailbox.
+    '''
+    prefix = (prefix or '').strip()
+    if not prefix:
+        return ('请填写邮箱前缀！')
+    if '@' in prefix:
+        return ('这里只填 @ 前面的部分，后缀请用左边的身份选项切换。')
+    if domain not in EMAIL_DOMAIN_IDENTITY:
+        return ('必须使用科大邮箱注册!')
+    return validate_email(prefix + '@' + domain)
+
+
+def email_identity_warning(email):
+    '''A non-blocking second opinion on a @ustc.edu.cn registration.
+
+    That domain makes the account a teacher, and the overwhelming majority of
+    the addresses registered with it and then never activated belong to
+    students who dropped the `mail.`.  The crawled teacher roster is the only
+    evidence available at signup time and it is badly incomplete -- most of the
+    staff who do go on to activate an account are missing from it -- so a miss
+    earns a warning and never a rejection.
+    '''
+    if identity_for_email(email) != 'Teacher':
+        return None
+    if Teacher.query.filter_by(email=email).first():
+        return None
+    return ('这个地址不在教师名录里。学生请把身份改成「学生」，用 @mail.ustc.edu.cn，'
+            '否则激活邮件会发到一个不存在的信箱。')
 
 @app.template_filter('text')
 def text(html_string):
@@ -703,8 +764,36 @@ def utils_export_rankings_pdf():
     pdf_filename = 'icourse-rankings-' + date_str + '.pdf'
     pdf_path = os.path.join(pdf_folder, pdf_filename)
 
-    url = url_for('stats.view_ranking', show_all=1, _external=True)
-    return pdfkit.from_url(url, pdf_path)
+    # Render the public ranking page using only approved static assets.
+    from pathlib import Path
+    from urllib.parse import urlsplit, unquote
+    import mimetypes
+    from weasyprint import HTML, CSS
+    from weasyprint.urls import URLFetcher, URLFetcherResponse
+
+    static_root = Path(app.static_folder).resolve()
+
+    class StaticOnlyFetcher(URLFetcher):
+        def fetch(self, url, headers=None):
+            parsed = urlsplit(url)
+            if parsed.scheme not in ('http', 'https') or parsed.netloc != 'icourse.club':
+                raise ValueError('PDF resource is not an approved static asset')
+            path = unquote(parsed.path)
+            if not path.startswith('/static/'):
+                raise ValueError('PDF resource is not an approved static asset')
+            asset = (static_root / path[len('/static/'):]).resolve()
+            if not asset.is_relative_to(static_root) or not asset.is_file():
+                raise ValueError('PDF resource is outside static assets')
+            return URLFetcherResponse(
+                url, body=asset.read_bytes(),
+                headers={'Content-Type': mimetypes.guess_type(asset.name)[0] or 'application/octet-stream'},
+            )
+
+    with app.test_request_context('/stats/rankings/?show_all=1', base_url='https://icourse.club'):
+        html = app.make_response(app.view_functions['stats.view_ranking']()).get_data(as_text=True)
+    styles = CSS(string='@page { size: A4; margin: 15mm; } body { font-family: "Noto Sans CJK SC", sans-serif; font-size: 9pt; } table { width: 100%; border-collapse: collapse; } th, td { border-bottom: 1px solid #ddd; padding: 3px; } nav, .navbar, footer { display: none; }')
+    HTML(string=html, base_url='https://icourse.club', url_fetcher=StaticOnlyFetcher()).write_pdf(pdf_path, stylesheets=[styles])
+    return True
 
 def get_rankings_history_file_list():
     pdf_folder = get_rankings_history_base()
@@ -742,3 +831,9 @@ def print_sqlalchemy_statement(statement) -> None:
     if type(statement) == sqlalchemy.orm.Query or flask_sqlalchemy.query.Query:
         statement = statement.statement
     print(statement.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
+
+
+def trusted_signin_callback(requested):
+    canonical = app.config.get('THIRD_PARTY_SIGNIN_REDIRECT_ALIASES', {}).get(requested, requested)
+    return next((url for url in app.config.get('THIRD_PARTY_SIGNIN_REDIRECTS', [])
+                 if url == canonical), None)
