@@ -24,9 +24,9 @@
             {% include 'review-hidden.html' %}
             <p class="text-muted review-content">
 	      {% if keyword %}
-	      {{ review.content|abstract_by_keyword(keyword)|safe }}
+	      {{ review.public_content|abstract_by_keyword(keyword)|safe }}
 	      {% else %}
-	      {{ review.content|abstract }}
+	      {{ review.public_content|abstract }}
 	      {% endif %}
 	      <a href="{{ url_for('course.view_course', course_id=review.course.id) }}#review-{{ review.id }}">&gt;&gt;更多</a>
 	    </p>

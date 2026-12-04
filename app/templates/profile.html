@@ -37,7 +37,7 @@
             <span class="text-muted small float-right desktop localtime" style="display: none;">{{ review.update_time|utctime }}</span>
           </div>
           {% include 'review-hidden.html' %}
-          <p class="dark-grey">{{ review.content|abstract }}
+          <p class="dark-grey">{{ review.public_content|abstract }}
             <a href="{{ url_for('course.view_course', course_id=course.id) }}#review-{{ review.id }}"> >>{{ _('更多') }}</a>
           </p>
         </div>

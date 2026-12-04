@@ -135,7 +135,25 @@ class Review(db.Model):
 
     @property
     def content_text(self):
-        return html2text.html2text(self.content)
+        return html2text.html2text(self.public_content)
+
+    @property
+    def public_content(self):
+        '''The review HTML as every reader sees it: admin redactions replaced by
+        block characters on the server.  Use this, never ``content``, for
+        anything that leaves the process -- pages, feeds, the search index, AI
+        prompts.  ``content`` keeps the author's original words for the admin
+        redaction page and the edit history.'''
+        from app import redaction
+        return redaction.redact_html(self.content, redaction.active_redactions(self))
+
+    @property
+    def editable_content(self):
+        '''What the author's edit form is pre-filled with: masked like
+        ``public_content`` but with bare block characters, no wrapper markup.'''
+        from app import redaction
+        return redaction.redact_html(self.content, redaction.active_redactions(self),
+                                     wrap=False)
 
     @property
     def term_display(self):
@@ -175,6 +193,55 @@ class Review(db.Model):
                 2:'一般',
                 3:'没有'}
         return mapper[self.gain]
+
+
+class ReviewRedaction(db.Model):
+    '''One stretch of text an admin has blacked out inside a single review.
+
+    The review itself is never rewritten: ``reviews.content`` keeps the author's
+    original words, and the covered characters are replaced on the server
+    whenever the review is rendered (``Review.public_content``), so they never
+    reach a non-admin.  That keeps the author's edit history honest and makes a
+    redaction revocable by flipping one row.
+
+    What is stored is the *selected string*, not a character range, so ordinary
+    edits elsewhere in the review cannot shake the mask loose.  See
+    ``app/redaction.py`` for why, and for the role ``anchor_pos`` still plays.
+    '''
+    __tablename__ = 'review_redactions'
+    id = db.Column(db.Integer, primary_key=True, unique=True)
+    review_id = db.Column(db.Integer, db.ForeignKey('reviews.id'), index=True)
+
+    # The exact text to cover, as the admin selected it (whitespace trimmed).
+    quote = db.Column(db.String(200), nullable=False)
+    # Plain-text offset of the selection when it was made.  Only used to choose
+    # between several occurrences and to diagnose an edit -- never to render.
+    anchor_pos = db.Column(db.Integer)
+    # 'all' masks every occurrence in this review, 'once' only the one nearest
+    # anchor_pos.  'all' is the default because it cannot be defeated by the
+    # author moving the word somewhere else in the same review.
+    scope = db.Column(db.String(8), default='all')
+
+    reason = db.Column(db.String(32))
+    note = db.Column(db.Text)
+
+    # active       -- painted over the review right now
+    # auto_resolved-- the author removed the quoted text themselves
+    # tampered     -- the quote broke apart under an edit; needs a human look
+    # revoked      -- an admin took the mask back off
+    status = db.Column(db.String(16), default='active', index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    revoked_at = db.Column(db.DateTime)
+    revoked_by_id = db.Column(db.Integer, db.ForeignKey('users.id'))
+    # Set when an edit changed the status, so the admin page can show whether
+    # the row has already been looked at since.
+    reviewed_at = db.Column(db.DateTime)
+
+    review = db.relationship('Review', backref=db.backref('redactions', lazy='select'))
+    created_by = db.relationship('User', foreign_keys=[created_by_id])
+    revoked_by = db.relationship('User', foreign_keys=[revoked_by_id])
 
 
 class ReviewComment(db.Model):

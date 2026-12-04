@@ -492,3 +492,12 @@ a.nounderline:active { text-decoration: none; }
   margin-bottom: 5px;
   word-wrap: break-word;
 }
+
+/* Partial redaction of review text.  The covered characters are replaced with
+   block glyphs on the server (app/redaction.py); this only draws the bar. */
+.review-redacted {
+    background: #000;
+    color: #000;
+    user-select: none;
+    -webkit-user-select: none;
+}

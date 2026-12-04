@@ -144,6 +144,21 @@ def send_review_author_profile_email(info):
     mail.send(msg)
 
 
+def send_review_redaction_alert_email(info):
+    '''Tell admins that a review carrying redactions was edited by its author.
+
+    Sent for every edit of such a review, whatever the diff concluded -- the
+    site never hides or re-masks anything on its own, so a human has to look.
+    ``info`` is a plain dict (no ORM objects) so this can run in a background
+    thread after the request has ended.
+    '''
+    admin_email = app.config.get('ADMIN_EMAIL', 'service@icourse.club')
+    subject = '[涂黑复核] 点评 #' + str(info['review_id']) + ' 已被作者修改'
+    html = render_template('email/review-redaction-alert.html', info=info)
+    msg = Message(subject=subject, html=html, recipients=[admin_email])
+    mail.send(msg)
+
+
 def allowed_file(filename,type):
     return '.' in filename and \
             filename.rsplit('.', 1)[1] in app.config['ALLOWED_EXTENSIONS'][type]
