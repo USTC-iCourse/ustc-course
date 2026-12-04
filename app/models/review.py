@@ -14,6 +14,17 @@ review_upvotes = db.Table('review_upvotes',
     db.Column('author_id', db.Integer, db.ForeignKey('users.id'), primary_key=True)
 )
 
+# When the reviewer wrote the review, relative to taking the course (issue #65).
+# A review written before the grade is out cannot speak to grading, and one
+# written without taking the course speaks to neither workload nor grading, so
+# readers can weigh or filter reviews by this.  NULL: not stated (every review
+# written before the field existed).
+REVIEW_STAGES = {
+    1: '未选课',        # audited, sat in, or only heard about it
+    2: '学期中未出分',  # took it, grade not yet released
+    3: '已出分',        # took it, grade released
+}
+
 class Review(db.Model):
     __tablename__ = 'reviews'
     id = db.Column(db.Integer,primary_key=True, unique=True)
@@ -38,6 +49,7 @@ class Review(db.Model):
     author_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     course_id = db.Column(db.Integer, db.ForeignKey('courses.id'))
     term = db.Column(db.String(10), index=True)
+    stage = db.Column(db.SmallInteger)  # key of REVIEW_STAGES, NULL if not stated
 
     is_anonymous = db.Column(db.Boolean, default=False)
     only_visible_to_student = db.Column(db.Boolean, default=False)
@@ -149,6 +161,10 @@ class Review(db.Model):
             return '未知'
 
     @property
+    def stage_display(self):
+        return REVIEW_STAGES.get(self.stage)
+
+    @property
     def difficulty_display(self):
         mapper = {1:'简单',
                 2:'中等',
@@ -234,6 +250,7 @@ class ReviewHistory(db.Model):
     author_id = db.Column(db.Integer)
     course_id = db.Column(db.Integer)
     term = db.Column(db.String(10))
+    stage = db.Column(db.SmallInteger)
 
     is_anonymous = db.Column(db.Boolean, default=False)
     only_visible_to_student = db.Column(db.Boolean, default=False)

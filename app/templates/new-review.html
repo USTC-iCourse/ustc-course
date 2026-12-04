@@ -39,6 +39,19 @@
           <span class="clearfix"></span>
         </div>
 
+        <!-- Not .review-poll: "只写点评不评分" clears the polls, but not the stage. -->
+        <div class="review-stage ud-pd-sm">
+          <span class="right-pd-sm weight-heavy">点评时段</span>
+          <div class="btn-group btn-group-inv" data-toggle="buttons">
+            {% for key, label in stages.items() %}
+            <label class="btn btn-flat btn-grey rl-mg-sm {% if review.stage == key %}active{% endif %}">
+                <input type="radio" name="stage" autocomplete="off" value="{{ key }}" {% if review.stage == key %}checked{% endif %}>
+                {{ label }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
         {% for poll in polls %}
         <div class="review-poll ud-pd-sm">
           <span class="right-pd-sm weight-heavy">{{ poll['display'] }}</span>
@@ -205,6 +218,7 @@ $(function(){
     function autoSave() {
         var draftData = {
             term: $('select[name=term]').val(),
+            stage: $('input[name=stage]:checked').val(),
             difficulty: $('input[name=difficulty]:checked').val(),
             homework: $('input[name=homework]:checked').val(),
             grading: $('input[name=grading]:checked').val(),
@@ -252,6 +266,7 @@ $(function(){
             }
 
             // Restore poll selections
+            restorePoll('stage', draftData.stage);
             restorePoll('difficulty', draftData.difficulty);
             restorePoll('homework', draftData.homework);
             restorePoll('grading', draftData.grading);
@@ -338,6 +353,7 @@ $(function(){
     // Auto-save on input changes
     $('select[name=term]').on('change', autoSave);
     $('.review-poll input[type=radio]').on('change', autoSave);
+    $('.review-stage input[type=radio]').on('change', autoSave);
     $('#rate-star').on('change', autoSave);
     $('#is_anonymous').on('change', autoSave);
     $('#only_visible_to_student').on('change', autoSave);
