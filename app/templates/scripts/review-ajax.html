@@ -73,7 +73,8 @@
         { review_id: review_id},
         function(html) {
             $('#review-' + review_id + '-comments').replaceWith(html);
-            $('#review-' + review_id + '-comments').show();
+            var panel = $('#review-' + review_id + '-comments').show();
+            $('#review-comment-count-' + review_id).text(panel.find('.review-comment').length);
             updateLocalTime();
             if (window.typesetReviewMath) {
                 window.typesetReviewMath(document.getElementById('review-' + review_id + '-comments'));
@@ -84,27 +85,39 @@
      });
  }
 
- function submit_comment(review_id)
- {
-     content = $('#review-comment-input-' + review_id).val().trim();
+ $(document).on('submit', '.review-comment-form', function(event) {
+     event.preventDefault();
+     var form = this;
+     var fields = form.elements;
+     var content = fields.content.value.trim();
      if (content == '') {
          alert('请输入评论内容');
          return;
      }
-     $.post("{{ url_for('api.review_new_comment') }}", {
-         review_id: review_id,
+     var submit = $(form).find('[type="submit"]');
+     if (submit.prop('disabled')) return;
+     submit.prop('disabled', true);
+     $.post(form.action, {
+         review_id: fields.review_id.value,
+         reply_to_id: fields.reply_to_id.value,
+         is_anonymous: fields.is_anonymous.checked ? '1' : '0',
          content: content
      }, function(o) {
          if (o.ok) {
-             reload_comments(review_id);
+             form.reset();
+             clear_comment_reply(form);
+             reload_comments(fields.review_id.value);
          } else {
              alert(o.message);
          }
      }, 'json')
      .fail(function() {
          alert('提交评论失败，请重试');
+     })
+     .always(function() {
+         submit.prop('disabled', false);
      });
- }
+ });
 
  function delete_comment(review_id, comment_id)
  {
@@ -124,20 +137,30 @@
      });
  }
 
- function reply_comment(review_id, reply_to)
+ function clear_comment_reply(form)
  {
-     var elem = $('#review-comment-input-' + review_id);
-     elem.focus();
-     elem.val('');
-     elem.val('回复 @' + reply_to + ': ');
+     form.elements.reply_to_id.value = '';
+     $(form).find('.comment-reply-target').prop('hidden', true);
+     $(form.elements.content).removeAttr('aria-describedby');
+     $(form).find('[type="submit"]').text('评论');
  }
 
  $(document).on('click', '.reply-comment', function(event) {
      event.preventDefault();
-     reply_comment(
-         $(this).attr('data-review-id'),
-         $(this).attr('data-reply-to')
-     );
+     var reviewId = this.getAttribute('data-review-id');
+     var commentId = this.getAttribute('data-comment-id');
+     var form = document.getElementById('review-comment-form-' + reviewId);
+     var name = $(this).closest('.review-comment').find('.comment-author').text();
+     form.elements.reply_to_id.value = commentId;
+     $(form).find('.reply-target-link').attr('href', '#review-comment-' + commentId).find('bdi').text(name);
+     $(form).find('.comment-reply-target').prop('hidden', false);
+     $(form).find('[type="submit"]').text('回复');
+     $(form.elements.content).attr('aria-describedby', 'review-reply-label-' + reviewId).focus();
+ });
+
+ $(document).on('click', '.cancel-comment-reply', function() {
+     clear_comment_reply(this.form);
+     this.form.elements.content.focus();
  });
 
  function block_review(review_id)

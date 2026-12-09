@@ -21,4 +21,6 @@ class ReviewForm(FlaskForm):
 class ReviewCommentForm(FlaskForm):
     review_id = IntegerField('review id',validators=[InputRequired()])
     content = TextAreaField('content', validators=[InputRequired()])
+    is_anonymous = BooleanField('is_anonymous', false_values=(False, 'false', '', '0'))
+    reply_to_id = IntegerField('reply_to_id', validators=[Optional(), NumberRange(min=1)])
 

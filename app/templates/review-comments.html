@@ -1,8 +1,19 @@
           <div id="review-{{ review.id }}-comments" class="review-comments panel panel-default" style="display:{{ 'block' if review.comments else 'none' }}">
             <div class="panel-body" style="padding: 5px 15px;">
               {% for comment in review.comments %}
-              <div class="ud-pd-sm solid">
-                  <a href="{{ url_for('user.view_profile', user_id=comment.author.id) }}"><bdi>{{ comment.author.username }}</bdi></a>：
+              <div class="review-comment ud-pd-sm solid" id="review-comment-{{ comment.id }}">
+                  {% if comment.anonymous_number is not none %}
+                  <bdi class="comment-author">{{ comment.display_name }}</bdi>
+                  {% else %}
+                  <a href="{{ url_for('user.view_profile', user_id=comment.author.id) }}"><bdi class="comment-author">{{ comment.display_name }}</bdi></a>
+                  {% endif %}
+                  {%- if comment.reply_to_id %}
+                    {% if comment.reply_to %}
+                    回复 <a href="#review-comment-{{ comment.reply_to_id }}"><bdi>{{ comment.reply_to.display_name }}</bdi></a>
+                    {%- else %}
+                    <span class="text-muted">回复已删除的评论</span>
+                    {%- endif %}
+                  {%- endif -%}：
                   <span>{{ comment.content|content_filter|safe|urlize(nofollow=true) }}</span>
                   <span class="text-muted small float-right">
                     {% if user.is_active %}
@@ -10,7 +21,7 @@
                     <a href="#review-comment-input-{{ review.id }}"
                        class="reply-comment"
                        data-review-id="{{ review.id }}"
-                       data-reply-to="{{ comment.author.username }}">回复</a>
+                       data-comment-id="{{ comment.id }}">回复</a>
                     {% endif %}
                     {% if user == comment.author or user.is_admin %}
                     <span class="glyphicon glyphicon-trash grey left-pd-md" aria-hidden="true"></span>
@@ -21,8 +32,22 @@
               </div>
               {% endfor %}
               {% if user.is_active %}
-              <textarea type="text" class="form-control" rows="2" id="review-comment-input-{{ review.id }}" placeholder="你的评论" autocomplete="off"></textarea>
-              <div class="ud-pd-sm"><button class="btn btn-sm btn-white float-right" onclick="submit_comment({{review.id}});">评论</button></div>
+              <form class="review-comment-form" id="review-comment-form-{{ review.id }}" method="post"
+                    action="{{ url_for('api.review_new_comment') }}" autocomplete="off">
+                <input type="hidden" name="review_id" value="{{ review.id }}">
+                <input type="hidden" name="reply_to_id" value="">
+                <div class="comment-reply-target ud-pd-sm" hidden>
+                  <span id="review-reply-label-{{ review.id }}">正在回复 <a class="reply-target-link"><bdi></bdi></a></span>
+                  <button type="button" class="cancel-comment-reply btn btn-link btn-xs">取消回复</button>
+                </div>
+                <label class="sr-only" for="review-comment-input-{{ review.id }}">你的评论</label>
+                <textarea class="form-control" name="content" rows="2" id="review-comment-input-{{ review.id }}" placeholder="你的评论" required></textarea>
+                <div class="ud-pd-sm clearfix">
+                  <input type="checkbox" id="review-comment-anonymous-{{ review.id }}" name="is_anonymous" value="1">
+                  <label for="review-comment-anonymous-{{ review.id }}">匿名发表</label>
+                  <button type="submit" class="btn btn-sm btn-white float-right">评论</button>
+                </div>
+              </form>
               {% elif user.is_blocked_now %}
               <div class="ud-pd-sm">您已经被禁言</div>
               {% else %}
