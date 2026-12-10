@@ -322,13 +322,17 @@ class User(db.Model, UserMixin):
         db.session.add(self)
         db.session.commit()
 
-    def notify(self, operation, ref_obj, from_user=current_user, ref_display_class=None, time=None):
+    def clear_notification_cache(self):
+        latest_notifications_cache.delete(self.id)
+
+    def notify(self, operation, ref_obj, from_user=current_user, ref_display_class=None, time=None, *, commit=True):
         notification = Notification(self, from_user, operation, ref_obj, ref_display_class, time)
-        notification.save()
-        self.unread_notification_count += 1
-        db.session.commit()
-        # clear cache
-        latest_notifications_cache.set(self.id, None)
+        notification.save(commit=False)
+        db.session.execute(db.update(User).where(User.id == self.id).values(
+            unread_notification_count=User.unread_notification_count + 1))
+        if commit:
+            db.session.commit()
+            self.clear_notification_cache()
         return True
 
     def follow(self, followed):

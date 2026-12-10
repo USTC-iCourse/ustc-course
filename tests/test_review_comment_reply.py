@@ -29,15 +29,21 @@ class ReviewCommentReplyTest(unittest.TestCase):
             loader=FileSystemLoader(PROJECT_ROOT / 'app' / 'templates'),
             autoescape=select_autoescape(('html',)),
         )
-        environment.globals['url_for'] = lambda endpoint, **values: '/user/1'
+        environment.globals['url_for'] = lambda endpoint, **values: (
+            '/user/' + str(values['user_id']) if endpoint == 'user.view_profile' else '/api/review/new_comment/'
+        )
         environment.filters['content_filter'] = lambda value: value
         environment.filters['utctime'] = lambda value: value
         cls.template = environment.get_template('review-comments.html')
 
-    def render_reply_link(self, username):
+    def render_reply_link(self, username, anonymous_number=None, reply_to_id=None, reply_to=None):
         author = SimpleNamespace(id=1, username=username)
         comment = SimpleNamespace(
             author=author,
+            anonymous_number=anonymous_number,
+            display_name=f'匿名 {anonymous_number}' if anonymous_number else username,
+            reply_to_id=reply_to_id,
+            reply_to=reply_to,
             content='comment',
             id=2,
             publish_time='2026-09-04',
@@ -56,24 +62,34 @@ class ReviewCommentReplyTest(unittest.TestCase):
 
         self.assertEqual(link['href'], '#review-comment-input-102614')
         self.assertEqual(link['data-review-id'], '102614')
-        self.assertEqual(link['data-reply-to'], 'wwh\\')
+        self.assertEqual(link['data-comment-id'], '2')
+        self.assertNotIn('wwh\\', link.values())
         self.assertNotIn('javascript:', rendered)
 
     def test_legacy_special_characters_remain_data(self):
         username = "legacy'\"<&\\"
         rendered, link = self.render_reply_link(username)
 
-        self.assertEqual(link['data-reply-to'], username)
+        self.assertNotIn(username, link.values())
         self.assertNotIn(username, rendered)
         self.assertNotIn('onclick', link)
 
-    def test_click_handler_reads_the_username_from_the_data_attribute(self):
-        script = (
-            PROJECT_ROOT / 'app' / 'templates' / 'scripts' / 'review-ajax.html'
-        ).read_text(encoding='utf-8')
+    def test_anonymous_identity_is_hidden_in_markup_and_reply_controls(self):
+        rendered, link = self.render_reply_link('private-account', anonymous_number=3)
+        self.assertIn('匿名 3', rendered)
+        self.assertNotIn('private-account', rendered)
+        self.assertNotIn('/user/1', rendered)
+        self.assertEqual(link['data-comment-id'], '2')
 
-        self.assertIn("$(document).on('click', '.reply-comment'", script)
-        self.assertIn("$(this).attr('data-reply-to')", script)
+    def test_reply_points_at_the_exact_comment(self):
+        rendered, _ = self.render_reply_link('name', reply_to_id=85, reply_to=SimpleNamespace(display_name='匿名 2'))
+        self.assertIn('href="#review-comment-85"><bdi>匿名 2</bdi>', rendered)
+        self.assertIn('id="review-comment-2"', rendered)
+
+    def test_deleted_target_has_no_broken_link(self):
+        rendered, _ = self.render_reply_link('name', reply_to_id=85)
+        self.assertIn('回复已删除的评论', rendered)
+        self.assertNotIn('href="#review-comment-85"', rendered)
 
 
 if __name__ == '__main__':

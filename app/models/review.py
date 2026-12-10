@@ -3,6 +3,7 @@ from markupsafe import Markup
 from datetime import datetime
 from app import db
 from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.orm import foreign, remote
 import html2text
 try:
     from flask_login import current_user
@@ -193,6 +194,26 @@ class Review(db.Model):
         return mapper[self.gain]
 
 
+class ReviewCommentAlias(db.Model):
+    __tablename__ = 'review_comment_aliases'
+    review_id = db.Column(db.Integer, db.ForeignKey('reviews.id', ondelete='CASCADE'), primary_key=True)
+    author_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    number = db.Column(db.Integer, nullable=False)
+    __table_args__ = (db.UniqueConstraint('review_id', 'number', name='uq_review_comment_alias_number'),)
+
+    @classmethod
+    def number_for(cls, review_id, author_id):
+        # The caller holds the review row lock. Use current reads on MySQL,
+        # even if authentication opened a REPEATABLE READ snapshot earlier.
+        alias = cls.query.filter_by(review_id=review_id, author_id=author_id).with_for_update().first()
+        if alias is None:
+            last = (cls.query.filter_by(review_id=review_id)
+                    .order_by(cls.number.desc()).with_for_update().first())
+            alias = cls(review_id=review_id, author_id=author_id, number=last.number + 1 if last else 1)
+            db.session.add(alias)
+        return alias.number
+
+
 class ReviewComment(db.Model):
     __tablename__ = 'review_comments'
     id = db.Column(db.Integer, primary_key=True, unique=True)
@@ -200,32 +221,45 @@ class ReviewComment(db.Model):
     author_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     content = db.Column(db.Text)
     publish_time = db.Column(db.DateTime, default=datetime.utcnow)
+    anonymous_number = db.Column(db.Integer)
+    # Retain the original target ID when a comment is deleted, so the UI
+    # can distinguish a reply to a deleted comment from a top-level comment.
+    reply_to_id = db.Column(db.Integer)
+    reply_to = db.relationship('ReviewComment', viewonly=True, uselist=False,
+                               primaryjoin=lambda: foreign(ReviewComment.reply_to_id) == remote(ReviewComment.id))
 
     author = db.relationship('User')
     #:review: backref to Review
 
-    def add(self,review,content,author=current_user):
+    @property
+    def display_name(self):
+        if self.anonymous_number is not None:
+            return f'匿名 {self.anonymous_number}'
+        return self.author.username
+
+    def add(self,review,content,author=current_user, *, commit=True):
         self.content = content
         self.review = review
         self.author = author
         db.session.add(self)
-        review.comment_count = len(review.comments)
-        db.session.commit()
+        review.comment_count = (review.comment_count or 0) + 1
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
         return True,"Success!"
 
     def delete(self):
         if self.review:
             review = self.review
-            review.comments.remove(self)
-            review.comment_count = len(review.comments)
-            db.session.commit()
+            review.comment_count = max(0, (review.comment_count or 0) - 1)
         db.session.delete(self)
         db.session.commit()
         return True,"Success"
 
     @property
     def url(self):
-        return self.review.url
+        return url_for('course.view_course', course_id=self.review.course_id) + f'#review-comment-{self.id}'
 
     @property
     def link(self):
@@ -276,6 +310,8 @@ class ReviewCommentHistory(db.Model):
     publish_time = db.Column(db.DateTime, default=datetime.utcnow)
 
     comment_id = db.Column(db.Integer)
+    anonymous_number = db.Column(db.Integer)
+    reply_to_id = db.Column(db.Integer)
 
     operation_time = db.Column(db.DateTime, default=datetime.utcnow)
     operation_user_id = db.Column(db.Integer)

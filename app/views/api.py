@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request, redirect, render_template, abort, url_for
 from markupsafe import Markup
 from flask_login import login_required, current_user
-from app.models import Review, ReviewComment, User, Course, ImageStore, Notification
+from app.models import Review, ReviewComment, ReviewCommentAlias, User, Course, ImageStore, Notification
 from app.models import ReviewCommentHistory, ThirdPartySigninHistory
 from app.forms import ReviewCommentForm
 from app.utils import rand_str, handle_upload, validate_username, validate_email_parts, email_identity_warning, strip_hidden_chars, trusted_signin_callback
@@ -11,7 +11,8 @@ from app.utils import send_review_author_profile_email
 from app.views.review import record_review_history
 from app.views.review import async_update_course_summary
 from flask_babel import gettext as _
-from app import app, limiter
+from app import app, db, limiter
+from sqlalchemy.orm import lazyload
 import hashlib
 import urllib
 import re
@@ -61,6 +62,8 @@ def record_review_comment_history(comment, operation, commit=True):
     history.review_id = comment.review_id
     history.author_id = comment.author_id
     history.content = comment.content
+    history.anonymous_number = comment.anonymous_number
+    history.reply_to_id = comment.reply_to_id
 
     history.comment_id = comment.id
     history.operation = operation
@@ -78,28 +81,50 @@ def review_new_comment():
     if current_user.is_blocked_now:
         return jsonify(ok=False, message="您已经被禁言")
     form = ReviewCommentForm(formdata=request.form)
-    if form.validate_on_submit():
-        review_id = request.form.get('review_id')
-        if review_id:
-            review = Review.query.with_for_update().get(review_id)
-            comment = ReviewComment()
-            content = request.form.get('content')
-            if len(content) > 500:
-                return jsonify(ok=False,message="评论太长了，不能超过 500 字哦")
-            content = Markup.escape(strip_hidden_chars(content))
-            content, mentioned_users = editor_parse_at(content)
-            ok,message = comment.add(review,content)
-            if ok:
-                record_review_comment_history(comment, 'create')
-                if review.author != current_user:
-                    review.author.notify('comment', review)
-                for user in mentioned_users:
-                    user.notify('mention', comment)
-            return jsonify(ok=ok,message=message,content=content)
-        else:
-            return jsonify(ok=False,message="The review doesn't exist.")
-    else:
+    if not form.validate_on_submit():
         return jsonify(ok=False,message=('表单验证出错：' + str(form.errors)))
+    if len(form.content.data) > 500:
+        return jsonify(ok=False, message="评论太长了，不能超过 500 字哦")
+    content = Markup.escape(strip_hidden_chars(form.content.data))
+    content, mentioned_users = editor_parse_at(content)
+
+    review = locked_review(form.review_id.data)
+    if review is None:
+        return jsonify(ok=False, message="点评不存在")
+    target = None
+    if form.reply_to_id.data is not None:
+        target = (ReviewComment.query.filter_by(id=form.reply_to_id.data, review_id=review.id)
+                  .with_for_update().first())
+        if target is None:
+            return jsonify(ok=False, message="要回复的评论已删除或不属于这条点评")
+
+    comment = ReviewComment(reply_to_id=form.reply_to_id.data)
+    if form.is_anonymous.data:
+        comment.anonymous_number = ReviewCommentAlias.number_for(review.id, current_user.id)
+    comment.add(review, content, commit=False)
+    db.session.add(record_review_comment_history(comment, 'create', commit=False))
+
+    # A direct reply takes precedence when the same person is also mentioned
+    # or wrote the review. Notify each person once and skip the sender.
+    recipients = {review.author: 'comment'}
+    recipients.update((user, 'mention') for user in mentioned_users)
+    if target is not None:
+        recipients[target.author] = 'reply'
+    recipients.pop(current_user._get_current_object(), None)
+    # Acquire unread-counter locks in the same order across discussions.
+    for user in sorted(recipients, key=lambda recipient: recipient.id):
+        user.notify(recipients[user], comment, commit=False)
+    db.session.commit()
+    for user in recipients:
+        user.clear_notification_cache()
+    return jsonify(ok=True, message="Success!", content=content)
+
+
+def locked_review(review_id):
+    # Serialize comment writes per discussion without locking eagerly joined
+    # users or loading the entire comment list.
+    return (Review.query.options(lazyload('*')).filter_by(id=review_id)
+            .populate_existing().with_for_update().first())
 
 
 @api.route('/review/delete_comment/',methods=['POST'])
@@ -107,10 +132,12 @@ def review_new_comment():
 def delete_comment():
     comment_id = request.values.get('comment_id')
     if comment_id:
-        comment = ReviewComment.query.with_for_update().get(comment_id)
+        review_id = db.session.query(ReviewComment.review_id).filter_by(id=comment_id).scalar()
+        review = locked_review(review_id) if review_id is not None else None
+        comment = ReviewComment.query.filter_by(id=comment_id, review=review).with_for_update().first()
         if comment:
             if comment.author == current_user or current_user.is_admin:
-                record_review_comment_history(comment, 'delete')
+                db.session.add(record_review_comment_history(comment, 'delete', commit=False))
                 ok,message = comment.delete()
                 return jsonify(ok=ok,message=message)
             else:

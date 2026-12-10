@@ -29,6 +29,7 @@ class Notification(db.Model):
     from_user = db.relationship('User', foreign_keys=from_user_id)
 
     def __init__(self, to_user, from_user, operation, ref_obj, ref_display_class=None, time=None):
+        self.ref_obj_id = ref_obj.id
         self.to_user = to_user
         self.from_user = from_user
         self.date = time.date() if time else datetime.utcnow().date()
@@ -36,12 +37,12 @@ class Notification(db.Model):
         self.operation = operation
         self.ref_class = ref_obj.__class__.__name__
         self.ref_display_class = ref_display_class or self.ref_class
-        self.ref_obj_id = ref_obj.id
 
-    def save(self):
-        self.display_text = self.__display_text
+    def save(self, *, commit=True):
         db.session.add(self)
-        db.session.commit()
+        self.display_text = self.__display_text
+        if commit:
+            db.session.commit()
 
     @property
     def ref_obj(self):
@@ -81,8 +82,9 @@ class Notification(db.Model):
             author_link = self.ref_obj.author.link if not self.ref_obj.is_anonymous else '匿名用户'
             return '课程「' + self.ref_obj.link + '」中 ' + author_link + ' 的点评'
         elif self.ref_display_class == 'ReviewComment':
-            review_author_link = self.ref_obj.review.author.link if not self.ref_obj.review.is_anonymous else '匿名用户'
-            return '课程「' + self.ref_obj.review.link + '」中 ' + review_author_link + ' 的点评中 ' + self.ref_obj.author.link + ' 的评论'
+            comment = self.ref_obj
+            course_link = Markup('<a href="{}">{}</a>').format(comment.url, comment.review.course.name)
+            return '课程「' + course_link + '」'
         elif self.ref_display_class == 'Course':
             return '课程「' + self.ref_obj.link + '」'
         elif self.ref_display_class == 'User':
@@ -108,7 +110,11 @@ class Notification(db.Model):
         elif self.operation == 'downvote':
             return '给' + self.ref_obj_name + '点了不推荐'
         elif self.operation == 'comment':
+            if self.ref_class == 'ReviewComment':
+                return '评论了你对' + self.ref_obj_name + '的点评'
             return '评论了' + self.ref_obj_name
+        elif self.operation == 'reply':
+            return '在' + self.ref_obj_name + '中回复了你的评论'
         elif self.operation == 'review':
             return '点评了' + self.ref_obj_name
         elif self.operation == 'update-review':
@@ -124,6 +130,12 @@ class Notification(db.Model):
 
     @property
     def __display_text(self):
+        if self.ref_class == 'ReviewComment':
+            comment = self.ref_obj
+            if comment is None:
+                return self.display_text or ''
+            actor = comment.display_name if comment.anonymous_number is not None else comment.author.link
+            return actor + ' ' + self.operation_text
         try:
             if self.operation in ['block-review', 'unblock-review']:
                 return self.operation_text

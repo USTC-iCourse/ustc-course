@@ -10,6 +10,8 @@ The deploy script fetches master, requires a clean checkout and a fast-forward, 
 
 Dependency upgrades require administrator provisioning and validation of the locked environment before automated deployment. Database migrations require administrator review, a backup, and separate database credentials; the runtime account deliberately has no schema privileges. CI refuses a schema mismatch and never automatically downgrades the database. Keep code compatible with the schema throughout a migration.
 
+For revision `a90b73e51cf2` (anonymous comment replies), keep public traffic on a maintenance page during the first service restart and health check. Once anonymous comments have been accepted, any rollback must serve a version that respects `review_comments.anonymous_number`. Older application versions display each comment author's profile even if the database schema is still current.
+
 Production configuration is excluded from Git. Do not overwrite config/default.py, /data/icourse, or system configuration during deployment. Final data synchronization, transactional mail configuration, integration credential rotation, and website DNS cutover are separate migration steps. Until cutover, the public site remains on the old server and the AGIdock site retains staging authentication.
 
 To deploy an already approved master commit manually as an administrator, run deploy/deploy.sh as icourse with DEPLOY_REF set to its full SHA. For failures inspect `journalctl -u ustc-course.service` and the Actions job log. Do not force-reset production code to bypass the clean-tree or fast-forward checks.
