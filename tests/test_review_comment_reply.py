@@ -22,6 +22,17 @@ class ReplyLinkParser(HTMLParser):
             self.links.append(attributes)
 
 
+class AnonymousCheckboxParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.checkboxes = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == 'input' and attributes.get('name') == 'is_anonymous':
+            self.checkboxes.append(attributes)
+
+
 class ReviewCommentReplyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -90,6 +101,21 @@ class ReviewCommentReplyTest(unittest.TestCase):
         rendered, _ = self.render_reply_link('name', reply_to_id=85)
         self.assertIn('回复已删除的评论', rendered)
         self.assertNotIn('href="#review-comment-85"', rendered)
+
+    def anonymous_checkbox(self, review_is_anonymous, review_author_id, user_id):
+        review = SimpleNamespace(id=7, comments=[], is_anonymous=review_is_anonymous, author_id=review_author_id)
+        user = SimpleNamespace(id=user_id, is_active=True, is_admin=False)
+        parser = AnonymousCheckboxParser()
+        parser.feed(self.template.render(review=review, user=user))
+        self.assertEqual(len(parser.checkboxes), 1)
+        return parser.checkboxes[0]
+
+    def test_anonymous_checkbox_starts_ticked_for_author_of_anonymous_review(self):
+        self.assertIn('checked', self.anonymous_checkbox(True, 5, 5))
+
+    def test_anonymous_checkbox_starts_unticked_otherwise(self):
+        self.assertNotIn('checked', self.anonymous_checkbox(True, 5, 6))
+        self.assertNotIn('checked', self.anonymous_checkbox(False, 5, 5))
 
 
 if __name__ == '__main__':
