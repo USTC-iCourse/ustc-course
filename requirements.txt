@@ -7,7 +7,7 @@ itsdangerous==2.2.0
 flask-mail==0.9.1
 jinja2==3.1.6
 lxml==6.1.1
-lxml_html_clean==0.4.5
+lxml_html_clean==0.4.7
 flask-migrate==3.1.0
 flask-mysqldb==0.2.0
 flask-babel==4.0.0
