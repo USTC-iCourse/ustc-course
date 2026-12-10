@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import threading
 
 from app import app, db
+from app.db_locking import retry_on_lock_conflict
 from sqlalchemy.orm import sessionmaker
 from app.views.ai.summarize_course import get_summary_of_course
 
@@ -115,6 +116,7 @@ def notify_crisis_admins(review, review_url, is_new):
 
 @course.route('/<int:course_id>/review/',methods=['GET','POST'])
 @login_required
+@retry_on_lock_conflict
 def new_review(course_id):
     course = Course.query.get(course_id)
     if not course:
@@ -246,6 +248,7 @@ def new_review(course_id):
 
 @review.route('/delete/',methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def delete_review():
     review_id = request.form.get('id',type=int)
     if not review_id:

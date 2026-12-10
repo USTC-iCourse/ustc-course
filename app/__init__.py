@@ -23,6 +23,7 @@ app.config.from_object('config.default')
 toolbar = DebugToolbarExtension(app)
 
 db = SQLAlchemy(app)
+from app import db_locking  # noqa: E402,F401  (MariaDB snapshot isolation off)
 app.csrf = CSRFProtect(app)
 
 

@@ -12,6 +12,7 @@ from app.views.review import record_review_history
 from app.views.review import async_update_course_summary
 from flask_babel import gettext as _
 from app import app, db, limiter
+from app.db_locking import retry_on_lock_conflict
 from sqlalchemy.orm import lazyload
 import hashlib
 import urllib
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 @api.route('/review/upvote/',methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def review_upvote():
     review_id = request.values.get('review_id')
     if review_id:
@@ -42,6 +44,7 @@ def review_upvote():
 
 @api.route('/review/cancel_upvote/',methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def review_cancel_upvote():
     review_id = request.values.get('review_id')
     if review_id:
@@ -77,6 +80,7 @@ def record_review_comment_history(comment, operation, commit=True):
 
 @api.route('/review/new_comment/',methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def review_new_comment():
     if current_user.is_blocked_now:
         return jsonify(ok=False, message="您已经被禁言")
@@ -129,6 +133,7 @@ def locked_review(review_id):
 
 @api.route('/review/delete_comment/',methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def delete_comment():
     comment_id = request.values.get('comment_id')
     if comment_id:
@@ -198,6 +203,7 @@ def review_author_profile():
 
 @api.route('/review/block/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def block_review():
     review_id = request.values.get('review_id')
     if review_id:
@@ -221,6 +227,7 @@ def block_review():
 
 @api.route('/review/unblock/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def unblock_review():
     review_id = request.values.get('review_id')
     if review_id:
@@ -244,6 +251,7 @@ def unblock_review():
 
 @api.route('/review/hide/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def hide_review():
     review_id = request.values.get('review_id')
     if review_id:
@@ -265,6 +273,7 @@ def hide_review():
 
 @api.route('/review/unhide/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def unhide_review():
     review_id = request.values.get('review_id')
     if review_id:
@@ -286,6 +295,7 @@ def unhide_review():
 
 @api.route('/user/follow/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def follow_user():
     user_id = request.values.get('user_id')
     user = User.query.with_for_update().get(user_id)
@@ -302,6 +312,7 @@ def follow_user():
 
 @api.route('/user/unfollow/', methods=['POST'])
 @login_required
+@retry_on_lock_conflict
 def unfollow_user():
     user_id = request.values.get('user_id')
     user = User.query.with_for_update().get(user_id)

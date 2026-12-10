@@ -203,8 +203,12 @@ class ReviewCommentAlias(db.Model):
 
     @classmethod
     def number_for(cls, review_id, author_id):
-        # The caller holds the review row lock. Use current reads on MySQL,
-        # even if authentication opened a REPEATABLE READ snapshot earlier.
+        # The caller holds the review row lock, so numbers are assigned one
+        # at a time per review. FOR UPDATE makes these current reads under
+        # REPEATABLE READ; on MariaDB this needs innodb_snapshot_isolation
+        # off (app/db_locking.py), otherwise they fail with error 1020 once
+        # another comment commits after this request's snapshot was taken.
+        # The unique (review_id, number) key backs this up.
         alias = cls.query.filter_by(review_id=review_id, author_id=author_id).with_for_update().first()
         if alias is None:
             last = (cls.query.filter_by(review_id=review_id)
