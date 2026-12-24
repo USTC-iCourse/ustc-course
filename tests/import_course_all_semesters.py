@@ -8,6 +8,8 @@ import time
 import datetime
 import traceback
 
+from jw_entry import extract_student_id_from_response
+
 os.chdir(os.path.dirname(__file__))
 sys.path.append('..')  # fix import directory
 
@@ -31,16 +33,20 @@ headers = {
 }
 
 # get user ID
-program_url = 'https://jw.ustc.edu.cn/for-std/course-select'
-# will redirect to /for-std/course-select/turns/<int:user_id>
-r = requests.get(program_url, headers=headers)
-if len(r.history) < 2:
-    print('Failed to get user ID from program redirect: no redirect found')
-    sys.exit(1)
-redirect_url = r.history[1].url
-user_id = redirect_url.split('/')[-1]
-if not user_id.isnumeric():
-    print('Failed to get user ID from program redirect: user ID is not numeric')
+# New EAMS entry pages return 200 directly and embed the student ID in inline
+# script; older pages redirect to .../info/<user_id> or .../turns/<user_id>.
+# Try course-table first, then the legacy course-select entry as a fallback.
+user_id = None
+for entry_url in (
+    'https://jw.ustc.edu.cn/for-std/course-table',
+    'https://jw.ustc.edu.cn/for-std/course-select',
+):
+    r = requests.get(entry_url, headers=headers)
+    user_id = extract_student_id_from_response(r)
+    if user_id:
+        break
+if not user_id:
+    print('Failed to get user ID from jw.ustc.edu.cn entry page: no user ID found, please check whether cookie is valid')
     sys.exit(1)
 print('User ID: ' + user_id)
 headers['referer'] = 'https://jw.ustc.edu.cn/for-std/lesson-search/index/' + user_id
