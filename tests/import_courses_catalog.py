@@ -118,7 +118,7 @@ def load_courses(args):
         term = semester_code
         course_kcbh[code] = dict(
             kcid=int(course["id"]),
-            kcbh=course["code"],
+            code=code,
             name=course["cn"],
             name_eng=course["en"],
             credit=c["credits"],

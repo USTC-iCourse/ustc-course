@@ -8,13 +8,14 @@ from .review import Review, ReviewHistory
 from .user import Teacher
 from .program import ProgramCourse, Program
 from werkzeug.utils import cached_property
-from collections import Counter
+from collections import Counter, defaultdict
 import markdown
 try:
     from flask_login import current_user
 except:
     current_user=None
 from functools import lru_cache
+import re
 import time
 
 class CourseTimeLocation(db.Model):
@@ -158,6 +159,31 @@ class CourseInfoHistory(db.Model):
 
         db.session.add(self)
         db.session.commit()
+
+
+def _legacy_course_number(term):
+    """Recover a course number only when the section suffix is identifiable."""
+    series = (term.courseries or '').strip().upper()
+    section = re.fullmatch(r'(.+)\.[A-Z0-9]{2}', series)
+    # Both EAMS importers also copy the flattened section into class_numbers.
+    # In that format, only infer a suffix if at least five characters remain,
+    # so six-character legacy codes such as 025S15 stay intact.
+    if not section and series == (term.class_numbers or '').strip().upper():
+        section = re.fullmatch(r'(.{5,})[A-Z0-9]{2}', series)
+    return section.group(1).rstrip() if section else series
+
+
+def _same_course_number(left, right):
+    """Prefer the catalogue code. A section prefix can differ from it."""
+    left_code = (left.code or '').strip().upper()
+    right_code = (right.code or '').strip().upper()
+    if left_code and right_code:
+        return left_code == right_code
+    if (left.kcid or 0) > 0 and (right.kcid or 0) > 0:
+        return left.kcid == right.kcid
+    left_code = left_code or _legacy_course_number(left)
+    right_code = right_code or _legacy_course_number(right)
+    return bool(left_code) and left_code == right_code
 
 
 # course: distinct (name, set of teachers)
@@ -367,8 +393,33 @@ class Course(db.Model):
 
     @property
     def related_courses(self):
-        '''return the courses that are the same name'''
-        return self.query.filter_by(name=self.name).join(CourseRate).order_by(self.QUERY_ORDER()).all()
+        """Same name and latest course number, in the usual rating order."""
+        # Match the term shown on the page. Fetch only identifiers, not every
+        # semester's course descriptions, and batch the sidebar's term labels.
+        rows = (db.session.query(CourseTerm.course_id, CourseTerm.term, CourseTerm.code,
+                                 CourseTerm.kcid, CourseTerm.courseries, CourseTerm.class_numbers)
+                .join(Course, Course.id == CourseTerm.course_id)
+                .filter(Course.name == self.name)
+                .order_by(CourseTerm.term.desc()))
+        latest = {}
+        term_ids = defaultdict(list)
+        for row in rows:
+            latest.setdefault(row.course_id, row)
+            term_ids[row.course_id].append(row.term)
+
+        current = latest.get(self.id)
+        if current is None:
+            return [self]
+        ids = [cid for cid, row in latest.items()
+               if cid == self.id or _same_course_number(current, row)]
+        if len(ids) == 1:
+            return [self]
+
+        courses = (self.query.filter(Course.id.in_(ids)).join(CourseRate)
+                   .order_by(self.QUERY_ORDER()).all())
+        for course in courses:
+            course.__dict__['term_ids'] = term_ids[course.id]
+        return courses
 
     @property
     def history_courses(self):

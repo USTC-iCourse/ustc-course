@@ -92,7 +92,6 @@ def view_course(course_id):
     course.access_count += 1
     course.save_without_edit()
 
-    related_courses = Course.query.filter_by(name=course.name).all()
     teacher = course.teacher
 
     if teacher:
@@ -159,7 +158,7 @@ def view_course(course_id):
     review_num = len(reviews)
 
     return render_template('course.html', course=course, course_rate = course.course_rate, reviews=reviews,
-            related_courses=related_courses, teacher=teacher, same_teacher_courses=same_teacher_courses,
+            teacher=teacher, same_teacher_courses=same_teacher_courses,
             user=current_user, sort_by=ordering, term=term, rating=rating, stage=stage, stages=REVIEW_STAGES,
             sort_dict=sort_dict,
             review_num=review_num, _anchor='my_anchor',
